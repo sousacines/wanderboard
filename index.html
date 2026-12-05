@@ -4,46 +4,68 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Wanderboard</title>
-<meta name="theme-color" content="#1f3a3d">
+<meta name="theme-color" content="#ffffff">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header id="topbar">
-  <button id="btn-home" class="ghost" title="Todos os quadros">☰</button>
+  <button id="logo" title="Os meus quadros"></button>
   <nav id="crumbs"></nav>
   <div class="spacer"></div>
   <span id="status" title="Estado de gravação">Guardado</span>
+  <button id="btn-undo" class="ghost" title="Desfazer (Ctrl+Z)" data-ic="undo"></button>
+  <button id="btn-redo" class="ghost" title="Refazer (Ctrl+Shift+Z)" data-ic="redo"></button>
+  <button id="btn-search" class="ghost" title="Pesquisar (Ctrl+K)" data-ic="search"></button>
   <button id="btn-zoom-out" class="ghost" title="Afastar">−</button>
   <button id="btn-zoom-reset" class="ghost" title="Repor zoom">100%</button>
   <button id="btn-zoom-in" class="ghost" title="Aproximar">+</button>
-  <button id="btn-menu" class="ghost" title="Mais">⋯</button>
+  <button id="btn-menu" class="ghost" title="Mais" data-ic="more"></button>
 </header>
 
 <aside id="toolbar" aria-label="Adicionar">
-  <button data-add="note" title="Nota"><span>✎</span>Nota</button>
-  <button data-add="todo" title="Lista de tarefas"><span>☑</span>Tarefas</button>
-  <button data-add="link" title="Link"><span>🔗</span>Link</button>
-  <button data-add="image" title="Imagem"><span>🖼</span>Imagem</button>
-  <button data-add="column" title="Coluna"><span>▥</span>Coluna</button>
-  <button data-add="board" title="Sub-quadro"><span>▣</span>Quadro</button>
-  <button data-tool="arrow" title="Seta: clica num cartão e depois noutro"><span>➝</span>Seta</button>
+  <button data-add="note" data-ic="note">Nota</button>
+  <button data-add="link" data-ic="link">Link</button>
+  <button data-add="todo" data-ic="todo">Tarefas</button>
+  <button data-add="board" data-ic="board">Quadro</button>
+  <button data-add="column" data-ic="column">Coluna</button>
+  <button data-add="table" data-ic="table">Tabela</button>
+  <button data-tool="arrow" data-ic="arrow" title="Seta: clica num cartão e depois noutro">Seta</button>
+  <div class="sepbar"></div>
+  <button data-add="image" data-ic="image">Imagem</button>
+  <button data-add="file" data-ic="file">Ficheiro</button>
 </aside>
+
+<div id="board-title"><h1 contenteditable="true" spellcheck="false"></h1></div>
 
 <main id="viewport">
   <div id="world">
     <svg id="arrows"><defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs></svg>
     <div id="items"></div>
   </div>
+  <div id="marquee"></div>
   <div id="hint"></div>
 </main>
+
+<div id="fmtbar">
+  <button data-cmd="bold" data-ic="bold" title="Negrito (Ctrl+B)"></button>
+  <button data-cmd="italic" data-ic="italic" title="Itálico (Ctrl+I)"></button>
+  <button data-cmd="h1" title="Título grande">H1</button>
+  <button data-cmd="h2" title="Título">H2</button>
+  <button data-cmd="p" title="Texto normal">T</button>
+  <button data-cmd="ul" data-ic="list" title="Lista"></button>
+  <button data-cmd="ol" data-ic="olist" title="Lista numerada"></button>
+  <button data-cmd="hr" data-ic="hr" title="Separador"></button>
+  <button data-cmd="link" data-ic="link" title="Ligação"></button>
+</div>
 
 <section id="home" hidden>
   <div class="home-inner">
     <h1>Os meus quadros</h1>
     <div id="board-list"></div>
-    <button id="btn-new-board" class="primary">+ Novo quadro de viagem</button>
+    <button id="btn-new-board" class="primary">+ Novo quadro</button>
   </div>
 </section>
 
@@ -51,11 +73,16 @@
   <button data-act="sync">Sincronização com o Google Drive…</button>
   <button data-act="export">Descarregar cópia de segurança (JSON)</button>
   <button data-act="import">Restaurar cópia de segurança…</button>
-  <button data-act="rename">Mudar nome do quadro</button>
   <button data-act="delete-board" class="danger">Apagar este quadro</button>
 </div>
 <input type="file" id="file-image" accept="image/*" multiple hidden>
+<input type="file" id="file-any" hidden>
 <input type="file" id="file-backup" accept="application/json,.json" hidden>
+
+<dialog id="search-dlg">
+  <input id="search-q" placeholder="Pesquisar em todos os quadros…" autocomplete="off">
+  <div id="search-results"></div>
+</dialog>
 
 <dialog id="sync-dlg">
   <form method="dialog">
@@ -76,5 +103,6 @@
 <script src="config.js"></script>
 <script src="app.js"></script>
 <script src="sync.js"></script>
+<script src="importer.js"></script>
 </body>
 </html>

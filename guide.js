@@ -170,21 +170,17 @@
     if (!r) return;
     const codes = Object.keys(CUR).map(c => c.replace(/[$]/g, '\\$')).join('|');
     const re = new RegExp(`(?:(?<![A-Za-z])(${codes})\\s?(\\d[\\d.,\\s]*\\d|\\d)|(\\d[\\d.,\\s]*\\d|\\d)\\s?(${codes})(?![A-Za-z]))`, 'gi');
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); const nodes = [];
-    while (walker.nextNode()) nodes.push(walker.currentNode);
-    nodes.forEach(n => {
-      if (n.parentElement.closest('[contenteditable="true"],.g-fx')) return;
-      const t = n.textContent; let m, last = 0, frag = null;
-      re.lastIndex = 0;
+    // os campos são editáveis: a conversão aparece numa linha por baixo de cada um
+    root.querySelectorAll('.g-fxline').forEach(x => x.remove());
+    root.querySelectorAll('[data-f]').forEach(el => {
+      const t = el.innerText || ''; const out = []; let m; re.lastIndex = 0;
       while ((m = re.exec(t))) {
         const code = CUR[(m[1] || m[4]).toUpperCase()], v = numOf(m[2] || m[3]);
-        if (!code || !r[code] || !isFinite(v)) continue;
-        frag = frag || document.createDocumentFragment();
-        frag.append(t.slice(last, m.index + m[0].length));
-        const s = document.createElement('span'); s.className = 'g-fx'; s.textContent = ` ≈ ${(v / r[code]).toLocaleString('pt-PT', { maximumFractionDigits: v / r[code] < 100 ? 2 : 0 })} €`;
-        frag.append(s); last = m.index + m[0].length;
+        if (!code || !r[code] || !isFinite(v) || v <= 0) continue;
+        const eur = v / r[code];
+        out.push(`${v.toLocaleString('pt-PT')} ${code} ≈ <b>${eur.toLocaleString('pt-PT', { maximumFractionDigits: eur < 100 ? 2 : 0 })} €</b>`);
       }
-      if (frag) { frag.append(t.slice(last)); n.replaceWith(frag); }
+      if (out.length) { const d = document.createElement('div'); d.className = 'g-fxline'; d.innerHTML = '💱 ' + out.join(' · '); el.after(d); }
     });
   }
 
@@ -462,7 +458,7 @@ ${body}<p style="text-align:center;color:#888;font-size:12px">Feito com Wanderbo
 
   const GUIDE_CSS = `.g-wx{display:inline-flex;align-items:baseline;gap:6px;margin:4px 0 2px;font-size:15px;background:#f3f6fa;border-radius:999px;padding:4px 12px}
 .g-wx small{color:#8a949e;font-size:11.5px;margin-left:4px}
-.g-fx{color:#2e7d55;font-weight:600;font-size:.92em;white-space:nowrap}
+.g-fxline{color:#2e7d55;font-size:12.5px;margin-top:4px}.g-entry{flex-wrap:wrap}.g-entry .g-fxline{flex-basis:100%;padding-left:104px}@media (max-width:600px){.g-entry .g-fxline{padding-left:0}}
 .g-sheet{position:absolute;inset:0;background:rgba(20,30,40,.35);display:flex;align-items:flex-end;justify-content:center;z-index:5}
 .g-sheet-in{background:#fff;width:100%;max-width:620px;max-height:92%;overflow:auto;border-radius:16px 16px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom))}
 @media (min-width:700px){.g-sheet{align-items:center}.g-sheet-in{border-radius:14px}}

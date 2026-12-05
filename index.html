@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=1796512492">
+<link rel="stylesheet" href="style.css?v=1796512790">
 </head>
 <body>
 <header id="topbar">
@@ -37,6 +37,7 @@
   <div class="sepbar"></div>
   <button data-add="image" data-ic="image">Imagem</button>
   <button data-add="file" data-ic="file">Ficheiro</button>
+  <button id="tb-paste" data-ic="paste" title="Colar o que copiaste noutra app">Colar</button>
 </aside>
 
 <div id="board-title"><h1 contenteditable="true" spellcheck="false"></h1><button id="trip-chip" hidden></button><button id="guide-btn" hidden title="Guia de viagem: uma página por dia">Guia por dia</button></div>
@@ -66,11 +67,12 @@
   <div class="home-inner">
     <h1>Os meus quadros</h1>
     <div id="board-list"></div>
-    <div class="home-actions"><button id="btn-new-trip" class="primary">+ Novo quadro</button></div><button id="btn-new-board" hidden></button>
+    <div class="home-actions"><button id="btn-new-trip" class="primary">+ Novo quadro</button><button id="btn-paste-home">Colar o que copiei</button></div><button id="btn-new-board" hidden></button>
   </div>
 </section>
 
 <div id="menu" class="popover" hidden>
+  <button data-act="paste">Colar o que copiei (imagem, link ou texto)</button>
   <button data-act="trip">Novo quadro a partir de um modelo…</button>
   <button data-act="dates">Datas da viagem (torna este quadro uma viagem)…</button>
   <button data-act="guide">Guia por dia (criar ou abrir)…</button>
@@ -122,10 +124,10 @@
   <div class="row"><span class="spacer"></span><button type="button" id="tpl-cancel">Cancelar</button></div>
 </form></dialog>
 <section id="guide" hidden></section>
-<script src="config.js?v=1796512492"></script>
-<script src="app.js?v=1796512492"></script>
-<script src="sync.js?v=1796512492"></script>
-<script src="guide.js?v=1796512492"></script>
-<script src="importer.js?v=1796512492"></script>
+<script src="config.js?v=1796512790"></script>
+<script src="app.js?v=1796512790"></script>
+<script src="sync.js?v=1796512790"></script>
+<script src="guide.js?v=1796512790"></script>
+<script src="importer.js?v=1796512790"></script>
 </body>
 </html>

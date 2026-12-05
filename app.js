@@ -75,6 +75,7 @@ const IC = {
   list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r=".8"/><circle cx="4.5" cy="12" r=".8"/><circle cx="4.5" cy="18" r=".8"/>',
   olist: '<path d="M10 6h10M10 12h10M10 18h10M4 5l1.5-1v5M4 14h3l-3 4h3"/>',
   hr: '<path d="M4 12h16"/>',
+  paste: '<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4h6v3H9z"/>',
   map: '<path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/>',
   cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   trip: '<path d="M2 16l20-6-3-3-6 2-6-5-2 1 4 6-5 2-2-2-2 1z"/>',
@@ -254,7 +255,7 @@ function renderCrumbs() {
 
 function renderHome() {
   const list = $('#board-list'); list.innerHTML = '';
-  topBoards().sort((a, b) => b.created - a.created).forEach(b => {
+  topBoards().sort((a, b) => (b.kind === 'inbox') - (a.kind === 'inbox') || b.created - a.created).forEach(b => {
     const d = document.createElement('div'); d.className = 'board-card';
     const tx = document.createElement('div'); tx.innerHTML = '<b></b><small></small>';
     tx.querySelector('b').textContent = b.title; tx.querySelector('small').textContent = [tripText(b, true), boardCount(b.id)].filter(Boolean).join(' · ');
@@ -1025,6 +1026,68 @@ document.addEventListener('paste', e => {
   render();
 });
 
+/* ---------- Caixa de entrada: o que se partilha ou cola de outras apps ---------- */
+function inboxId() {
+  let b = Object.values(state.boards).find(x => x.kind === 'inbox');
+  if (!b) { const id = uid(); b = state.boards[id] = { id, title: 'Caixa de entrada', kind: 'inbox', parentId: null, color: '#5f6b76', created: 1 }; }
+  return b.id;
+}
+// coloca cartões na caixa em grelha, do mais recente para o mais antigo
+async function addToInbox(entries) {
+  const bid = inboxId(), prev = current; current = bid;
+  const its = itemsOf(bid).filter(i => !i.columnId);
+  let n = its.length; const pos = () => { const k = n++; return { x: (k % 4) * 270, y: Math.floor(k / 4) * 260 }; };
+  for (const en of entries) {
+    for (const f of en.files || []) { const p = pos(); addItem('image', p.x, p.y, { img: await putImage(await readImage(f)), caption: en.title || '' }); }
+    const url = en.url || (en.text.match(/https?:\/\/\S+/) || [])[0];
+    const text = (en.text || '').replace(url || '\u0000', '').trim();
+    if (url) { const p = pos(); let host = ''; try { host = new URL(url).hostname.replace(/^www\./, ''); } catch {}
+      const it = addItem('link', p.x, p.y, { url, title: en.title || host }); if (text) it.note = text; }
+    else if (text || en.title) { const p = pos(); addItem('note', p.x, p.y, { html: (en.title ? '<b>' + esc(en.title) + '</b><br>' : '') + esc(text).replace(/\n/g, '<br>') }); }
+  }
+  current = prev; touch();
+  return bid;
+}
+async function drainShared() {
+  if (EMBED || !('indexedDB' in window)) return;
+  let db; try { db = await new Promise((res, rej) => { const r = indexedDB.open('wanderboard-share', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('q', { autoIncrement: true }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); } catch { return; }
+  const entries = await new Promise(res => { const tx = db.transaction('q', 'readwrite'), st = tx.objectStore('q'), out = [];
+    st.openCursor().onsuccess = e => { const c = e.target.result; if (c) { out.push(c.value); c.delete(); c.continue(); } };
+    tx.oncomplete = () => res(out); tx.onerror = () => res([]); });
+  if (/[?&]shared=1/.test(location.search)) history.replaceState(null, '', location.pathname + location.hash);
+  if (!entries.length) return;
+  const bid = await addToInbox(entries);
+  openBoard(bid); toast(`${entries.length === 1 ? 'Guardado' : entries.length + ' itens guardados'} na Caixa de entrada`);
+}
+// colar o que está copiado (útil no iPhone, onde não há "partilhar para" apps web)
+async function pasteFromClipboard() {
+  const en = { title: '', text: '', url: '', files: [] };
+  try {
+    if (navigator.clipboard?.read) {
+      for (const ci of await navigator.clipboard.read()) {
+        const img = ci.types.find(t => t.startsWith('image/'));
+        if (img) en.files.push(await ci.getType(img));
+        else if (ci.types.includes('text/plain')) en.text += (await (await ci.getType('text/plain')).text()) + '\n';
+      }
+    } else en.text = await navigator.clipboard.readText();
+  } catch { return toast('Não consegui ler o que copiaste. Experimenta colar com o teclado (Ctrl/Cmd+V).'); }
+  en.text = en.text.trim();
+  if (!en.files.length && !en.text) return toast('Não há nada copiado.');
+  if (current && state.boards[current]?.kind !== 'inbox') {      // num quadro: cola aqui
+    const p = centerSpot();
+    if (en.files.length) addImages(en.files);
+    else if (/^https?:\/\/\S+$/.test(en.text)) addItem('link', p.x, p.y, { url: en.text, title: new URL(en.text).hostname.replace(/^www\./, '') });
+    else addItem('note', p.x, p.y, { html: esc(en.text).replace(/\n/g, '<br>') });
+    render(); return;
+  }
+  const bid = await addToInbox([en]); openBoard(bid); toast('Guardado na Caixa de entrada');
+}
+function toast(msg) {
+  let t = $('#toast'); if (!t) { t = document.createElement('div'); t.id = 'toast'; document.body.appendChild(t); }
+  t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
 /* ---------- topo e menu ---------- */
 $('#logo').innerHTML = icon('logo') + '<span>Wanderboard</span>';
 $('#logo').onclick = showHome;
@@ -1182,6 +1245,7 @@ $('#menu').addEventListener('click', async e => {
   }
   if (act === 'import') $('#file-backup').click();
   if (act === 'trip') openTemplates();
+  if (act === 'paste') pasteFromClipboard();
   if (act === 'dates' && current) openTripDates();
   if (act === 'guide' && current) window.WanderGuide?.open();
   if (act === 'rename' && current) {
@@ -1225,6 +1289,8 @@ window.addEventListener('hashchange', () => {
   else if (topBoards().length === 1 && !itemsOf(topBoards()[0].id).length) openBoard(topBoards()[0].id);
   else showHome();
   if ('serviceWorker' in navigator && !EMBED) navigator.serviceWorker.register('sw.js').catch(() => {});
+  drainShared();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) drainShared(); });
   window.addEventListener('online', () => setStatus('Guardado'));
   window.addEventListener('offline', () => setStatus('Offline · guardado neste aparelho'));
 })();
@@ -1234,6 +1300,8 @@ window.Caderno = {
   get state() { return state; }, set state(s) { state = s; },
   touch, render: () => current ? render() : renderHome(), openBoard, showHome, uid, addItem,
   setStatus, resetSnapshot, stamp, putImage, getImage, dbGet, dbSet, dbKeys, imgCache,
-  get current() { return current; }, readImage, undo, redo, focusItem, centerSpot,
+  get current() { return current; }, readImage, undo, redo, focusItem, centerSpot, addToInbox, toast,
   resetUndo() { undoStack.length = redoStack.length = 0; lastJSON = undoJSON(); }
 };
+$('#btn-paste-home').onclick = () => pasteFromClipboard();
+$('#tb-paste').onclick = () => pasteFromClipboard();

@@ -307,3 +307,7 @@ body.guide-open #fmtbar{display:none!important}
 .g-nodate{margin-top:14px;font-size:13px;color:var(--muted);text-decoration:underline}
 .g-strip .g-addday{width:44px;font-size:20px;color:var(--muted);background:#fff;border:1px dashed #cfd5da}
 #guide.g-show-setup{background:#f7f8f9}
+#toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translate(-50%,20px);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;font-weight:600;opacity:0;pointer-events:none;transition:.2s;z-index:90;max-width:90vw;text-align:center}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+@media (pointer:fine){#tb-paste{display:none}}
+.home-actions #btn-paste-home{padding:9px 16px;border-radius:8px;border:1px solid var(--line);background:#fff}

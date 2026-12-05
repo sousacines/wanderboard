@@ -253,7 +253,34 @@ function renderCrumbs() {
   });
 }
 
+/* página inicial: viagens a decorrer ou próximas, com acesso direto ao guia (também offline) */
+function renderTrips() {
+  const box = $('#trips'); if (!box) return;
+  box.innerHTML = '';
+  const W = window.WanderGuide; if (!W) return;
+  const today = new Date(); today.setHours(12, 0, 0, 0);
+  const trips = Object.values(state.boards).map(b => ({ b, r: W.tripRange(b.id) }))
+    .filter(x => x.r && x.r.end >= today).sort((x, y) => x.r.start - y.r.start).slice(0, 6);
+  if (!trips.length) return;
+  box.innerHTML = '<h2>As tuas viagens</h2><div class="trip-row"></div>';
+  const row = box.querySelector('.trip-row');
+  trips.forEach(({ b, r }) => {
+    const days = Math.round((r.start - today) / 864e5), dayN = Math.round((today - r.start) / 864e5) + 1;
+    const now = days <= 0;
+    const c = document.createElement('div'); c.className = 'trip-card' + (now ? ' now' : '');
+    c.append(boardIcon(b));
+    const tx = document.createElement('div'); tx.className = 'tx';
+    tx.innerHTML = '<b></b><small></small>';
+    tx.querySelector('b').textContent = b.title;
+    tx.querySelector('small').textContent = now ? `Em viagem · hoje é o dia ${dayN}` : days === 1 ? 'É amanhã!' : `Faltam ${days} dias`;
+    const g = document.createElement('button'); g.className = 'primary'; g.textContent = now ? 'Guia de hoje' : 'Guia';
+    g.onclick = e => { e.stopPropagation(); openBoard(b.id); W.open(); };
+    c.append(tx, g); c.onclick = () => openBoard(b.id);
+    row.appendChild(c);
+  });
+}
 function renderHome() {
+  renderTrips();
   const list = $('#board-list'); list.innerHTML = '';
   topBoards().sort((a, b) => (b.kind === 'inbox') - (a.kind === 'inbox') || b.created - a.created).forEach(b => {
     const d = document.createElement('div'); d.className = 'board-card';

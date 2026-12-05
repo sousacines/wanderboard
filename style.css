@@ -326,3 +326,18 @@ body.guide-open #fmtbar{display:none!important}
 .bm-pin span{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;border:2px solid #fff;color:#fff;font-size:11px;font-weight:700;box-shadow:0 2px 6px rgba(0,0,0,.3)}
 .bm-pin span{line-height:1}.bm-pin{background:none;border:0}
 @media (max-width:700px){.bm-wrap{flex-direction:column;overflow-y:auto}#bm-map{flex:none;height:58vh}.bm-list{width:auto;border-left:0;border-top:1px solid var(--line)}}
+#print-root{display:none}
+@media print{
+  body.printing>*:not(#print-root){display:none!important}
+  body.printing #print-root{display:block}
+  body.printing{background:#fff;overflow:visible;height:auto}
+}
+.g-top .g-dl+.g-dl{margin-left:6px}
+#trips h2{font-size:15px;font-weight:700;color:var(--muted);margin:0 0 10px;text-transform:uppercase;letter-spacing:.05em}
+.trip-row{display:flex;gap:12px;overflow-x:auto;padding-bottom:6px;margin-bottom:22px;scrollbar-width:none}
+.trip-card{flex:0 0 280px;display:flex;align-items:center;gap:12px;background:#fff;border-radius:12px;padding:12px;box-shadow:var(--shadow);cursor:pointer}
+.trip-card .ico{width:48px;height:48px;border-radius:10px;flex:none;background-size:cover;background-position:center;display:grid;place-items:center;color:#fff;font-weight:700}
+.trip-card .tx{flex:1;min-width:0}.trip-card b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.trip-card small{color:var(--muted);font-size:12.5px}.trip-card.now small{color:#d0473a;font-weight:600}
+.trip-card .primary{padding:8px 12px;font-size:13px}
+@media (max-width:640px){.trip-row{flex-direction:column}.trip-card{flex:none}}

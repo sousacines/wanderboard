@@ -243,7 +243,8 @@
       <header class="g-top">
         <button class="g-back" title="Voltar ao quadro">←</button>
         <div class="g-title"><b>${esc(board.title)}</b><small>Guia por dia · ${days.length} dias</small></div>
-        <button class="g-dl" title="Descarregar o guia completo (HTML) para ver offline ou imprimir">Descarregar</button>
+        <button class="g-dl g-pdf" title="Guardar o guia completo em PDF, com índice e links clicáveis">PDF</button>
+        <button class="g-dl g-html" title="Descarregar o guia como página HTML que abre sem internet">Offline</button>
       </header>
       <nav class="g-strip">${days.map((d, i) => `<button class="${i === idx ? 'on' : ''}${sameDay(d.date, new Date()) ? ' today' : ''}" data-i="${i}"><b>${i + 1}</b><small>${d.date ? d.date.getDate() + ' ' + MES[d.date.getMonth()].slice(0, 3) : esc(d.label).slice(0, 6)}</small></button>`).join('')}<button class="g-addday" title="Acrescentar um dia">+</button></nav>
       <article class="g-body">${dayHTML(day, idx, days.length, { edit: true, related: related(day, G.scope, G.table) })}</article>
@@ -251,7 +252,8 @@
     g.querySelector('.g-back').onclick = close;
     g.querySelector('.g-prev').onclick = () => go(idx - 1);
     g.querySelector('.g-next').onclick = () => go(idx + 1);
-    g.querySelector('.g-dl').onclick = download;
+    g.querySelector('.g-pdf').onclick = pdf;
+    g.querySelector('.g-html').onclick = download;
     g.querySelectorAll('.g-strip button[data-i]').forEach(b => b.onclick = () => go(+b.dataset.i));
     g.querySelector('.g-addday').onclick = addDay;
     // edição direta: cada campo grava na tabela do itinerário
@@ -298,26 +300,44 @@
   function go(i) { if (!G || i < 0 || i >= G.days.length) return; rebuild(i); draw(); }
 
   /* ---------- ficheiro HTML independente ---------- */
-  function download() {
+  function buildDoc() {
     const { board, days, scope, table } = G;
     const css = `body{font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#1f2328;background:#eceeef;margin:0}
-main{max-width:760px;margin:0 auto;padding:16px}
-.cover{background:#fff;border-radius:12px;padding:28px 22px;margin-bottom:16px;text-align:center}
-.cover h1{font-size:30px;font-weight:700;letter-spacing:-.01em;margin:0 0 6px}
-.toc{columns:2;font-size:14px;text-align:left;margin-top:16px}.toc a{color:inherit}
-.day{background:#fff;border-radius:12px;padding:22px;margin-bottom:16px;page-break-after:always;break-after:page}
+.wb-doc main{max-width:760px;margin:0 auto;padding:16px}
+.wb-doc .cover{background:#fff;border-radius:12px;padding:28px 22px;margin-bottom:16px;text-align:center}
+.wb-doc .cover h1{font-size:30px;font-weight:700;letter-spacing:-.01em;margin:0 0 6px}
+.wb-doc .toc{columns:2;font-size:14px;text-align:left;margin-top:16px}.wb-doc .toc a{color:inherit;text-decoration:none}.wb-doc .toc div{padding:3px 0;break-inside:avoid}
+.wb-doc .day{background:#fff;border-radius:12px;padding:22px;margin-bottom:16px;page-break-before:always;break-before:page}
+.wb-doc .top{float:right;font-size:12px;color:#8a949e;text-decoration:none}
 ${GUIDE_CSS}
-@media print{body{background:#fff}.day,.cover{border-radius:0;padding:0}.g-frame{display:none}}`;
-    const body = days.map((d, i) => `<section class="day" id="d${i + 1}">${dayHTML(d, i, days.length, { related: related(d, scope, table) })}</section>`).join('');
-    const toc = days.map((d, i) => `<div><a href="#d${i + 1}">Dia ${i + 1} · ${esc(d.date ? d.date.getDate() + ' ' + MES[d.date.getMonth()].slice(0, 3) : d.label)} — ${esc(plain(d.plan || d.place).split('\n')[0].slice(0, 40))}</a></div>`).join('');
+@media print{body{background:#fff}.wb-doc .day,.wb-doc .cover{border-radius:0;padding:0 0 10px}.wb-doc .g-frame{display:none}.wb-doc a{color:#2f6fd6}@page{margin:14mm}}`;
+    const body = days.map((d, i) => `<section class="day" id="d${i + 1}"><a class="top" href="#indice">↑ Índice</a>${dayHTML(d, i, days.length, { related: related(d, scope, table) })}</section>`).join('');
+    const toc = days.map((d, i) => `<div><a href="#d${i + 1}"><b>Dia ${i + 1}</b> · ${esc(d.date ? d.date.getDate() + ' ' + MES[d.date.getMonth()].slice(0, 3) : d.label)}${plain(d.plan || d.place) ? ' — ' + esc(plain(d.plan || d.place).split('\n')[0].slice(0, 40)) : ''}</a></div>`).join('');
+    const inner = `<main><div class="cover" id="indice"><h1>${esc(board.title)}</h1><div>Guia por dia · ${days.length} dias</div><nav class="toc">${toc}</nav></div>
+${body}<p style="text-align:center;color:#888;font-size:12px">Feito com Wanderboard · ${new Date().toLocaleDateString('pt-PT')}</p></main>`;
+    return { css, inner, name: `guia-${norm(board.title).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'viagem'}` };
+  }
+  // ficheiro HTML: abre em qualquer telemóvel sem internet (os mapas abrem quando houver rede)
+  function download() {
+    const { css, inner, name } = buildDoc();
     const html = `<!DOCTYPE html><html lang="pt-PT"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(board.title)} · Guia de viagem</title><style>${css}</style></head><body><main>
-<div class="cover"><h1>${esc(board.title)}</h1><div>Guia por dia · ${days.length} dias</div><nav class="toc">${toc}</nav></div>
-${body}<p style="text-align:center;color:#888;font-size:12px">Feito com Wanderboard · ${new Date().toLocaleDateString('pt-PT')}</p></main></body></html>`;
+<title>${esc(G.board.title)} · Guia</title><style>${css}</style></head><body class="wb-doc">${inner}</body></html>`;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
-    a.download = `guia-${norm(board.title).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'viagem'}.html`;
-    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    a.download = name + '.html'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+  // PDF interativo: índice com ligações para cada dia, links do Google Maps e das reservas clicáveis
+  function pdf() {
+    const { css, inner, name } = buildDoc();
+    let root = document.getElementById('print-root');
+    if (!root) { root = document.createElement('div'); root.id = 'print-root'; document.body.appendChild(root); }
+    root.className = 'wb-doc';
+    root.innerHTML = `<style>${css.replace(/(^|\})\s*body\{/g, '$1#print-root{')}</style>` + inner.replace(/<div class="g-frame">[\s\S]*?<\/div>/g, '');
+    const t = document.title; document.title = name;
+    document.body.classList.add('printing');
+    const done = () => { document.body.classList.remove('printing'); document.title = t; removeEventListener('afterprint', done); };
+    addEventListener('afterprint', done);
+    setTimeout(() => { print(); setTimeout(done, 1500); }, 100);
   }
 
   const GUIDE_CSS = `[contenteditable="true"][data-ph]:empty:before{content:attr(data-ph);color:#a5adb5}
@@ -351,6 +371,14 @@ section h3{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#8
     if (e.key === 'ArrowRight') go(G.idx + 1);
     if (e.key === 'ArrowLeft') go(G.idx - 1);
   });
-  window.WanderGuide = { open, close, buildDays, findItinerary, mapQuery, plain, columns, boardsUnder };
+  // datas de uma viagem: as do quadro ou as do itinerário
+  function tripRange(bid) {
+    const b = C.state.boards[bid]; if (!b) return null;
+    if (b.tripStart) return { start: new Date(b.tripStart + 'T12:00'), end: new Date((b.tripEnd || b.tripStart) + 'T12:00') };
+    const t = findItinerary(bid, true); if (!t) return null;
+    const ds = buildDays(t, b).map(d => d.date).filter(Boolean); if (!ds.length) return null;
+    return { start: ds[0], end: ds[ds.length - 1] };
+  }
+  window.WanderGuide = { tripRange, pdf: () => G && pdf(), open, close, buildDays, findItinerary, mapQuery, plain, columns, boardsUnder };
 })();
-if (window.Caderno?.current) window.Caderno.render();
+if (window.Caderno?.state) window.Caderno.render();

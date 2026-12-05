@@ -201,3 +201,4 @@ dialog .row .spacer{flex:1}
 .item.board.tile .count{font-size:11px}
 .item.board.tile .open{display:none}
 .item.board.tile>div:nth-child(2){width:100%}
+.item.board.tile{background:transparent!important}

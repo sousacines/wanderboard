@@ -193,6 +193,52 @@
     C.touch(); rebuild(); draw();
     const ent = [...document.querySelectorAll('.g-entry')].pop()?.querySelector('.g-rt'); ent?.focus();
   }
+  // juntar uma entrada já preenchida a um dia (usado pela reserva colada)
+  function addFilledEntry(dayIdx, label, html) {
+    const t = G.table, { cLab } = columns(t), cPlan = ensureCol('plan'), day = G.days[dayIdx];
+    const row = t.rows[0].map(() => ''); row[cLab] = label; row[cPlan] = html;
+    t.rows.splice(day.last + 1, 0, row); if (t.hdr) t.hdr.splice(day.last + 1, 0, row.map(() => false));
+    C.touch(); rebuild(dayIdx);
+  }
+  /* ---------- colar uma reserva ---------- */
+  function pasteBooking() {
+    const B = window.WanderBooking; if (!B || !G) return;
+    const year = G.days.find(d => d.date)?.date.getFullYear();
+    const dlg = document.createElement('div'); dlg.className = 'g-sheet';
+    dlg.innerHTML = `<div class="g-sheet-in"><h2>Colar reserva</h2>
+      <p class="muted">Copia o email ou a página de confirmação (voo, hotel, comboio, carro, bilhete…) e cola aqui. A app lê as datas e os detalhes e põe tudo no dia certo. O texto não sai do teu aparelho.</p>
+      <textarea placeholder="Cola aqui o texto da reserva…"></textarea>
+      <div class="g-prev" hidden></div>
+      <div class="row"><button class="g-cancel">Cancelar</button><span class="spacer"></span><button class="primary g-ok" disabled>Adicionar ao guia</button></div></div>`;
+    $('#guide').appendChild(dlg);
+    const ta = dlg.querySelector('textarea'), prev = dlg.querySelector('.g-prev'), ok = dlg.querySelector('.g-ok');
+    let res = null;
+    const dayOf = d => d ? G.days.findIndex(x => sameDay(x.date, d)) : -1;
+    const show = () => {
+      if (!ta.value.trim()) { prev.hidden = true; ok.disabled = true; return; }
+      res = B.parse(ta.value, year);
+      const di = dayOf(res.start), dco = res.end ? dayOf(res.end) : -1;
+      prev.hidden = false; ok.disabled = false;
+      prev.innerHTML = `<div class="g-prow"><label>Tipo <select class="p-type">${['Voo', 'Alojamento', 'Transporte', 'Atividade', 'Restaurante', 'Nota'].map(x => `<option ${x === res.type ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+        <label>Dia <select class="p-day">${G.days.map((d, i) => `<option value="${i}" ${i === (di > -1 ? di : G.idx) ? 'selected' : ''}>Dia ${i + 1}${d.date ? ' · ' + d.date.getDate() + ' ' + MES[d.date.getMonth()].slice(0, 3) : ''}</option>`).join('')}</select></label></div>
+        ${res.start && di < 0 ? `<div class="g-warn">A data da reserva (${res.start.toLocaleDateString('pt-PT')}) não está no guia. Escolhe o dia acima.</div>` : ''}
+        <div class="g-card g-pcard" contenteditable="true">${res.html}</div>
+        ${dco > -1 && dco !== di ? `<label class="g-chk"><input type="checkbox" class="p-out" checked> Lembrar o check-out no dia ${dco + 1}</label>` : ''}`;
+      prev.dataset.out = dco;
+    };
+    ta.addEventListener('input', show);
+    ta.addEventListener('paste', () => setTimeout(show, 0));
+    dlg.querySelector('.g-cancel').onclick = () => dlg.remove();
+    ok.onclick = () => {
+      const type = prev.querySelector('.p-type').value, di = +prev.querySelector('.p-day').value;
+      const html = prev.querySelector('.g-pcard').innerHTML;
+      addFilledEntry(di, type, html);
+      const out = +prev.dataset.out;
+      if (prev.querySelector('.p-out')?.checked && out > -1) addFilledEntry(out, 'Nota', `<b>Check-out</b> · ${res.title.replace(/</g, '&lt;')}`);
+      dlg.remove(); G.idx = di; draw(); C.toast?.('Reserva adicionada ao dia ' + (di + 1));
+    };
+    setTimeout(() => ta.focus(), 50);
+  }
   function addDay() {
     const t = G.table, { cDate } = columns(t), last = G.days[G.days.length - 1];
     const row = t.rows[0].map(() => '');
@@ -229,7 +275,7 @@
         <div class="g-entry"><div class="g-lab">${esc(e.label)}</div>
           ${ED('g-rt', e.html, ph(e.label), { edit, data: e.extra ? `data-f="cell" data-row="${e.row}" data-col="${e.col}"` : `data-f="entry" data-row="${e.row}"` })}
           ${edit && !e.extra ? `<button class="g-del" data-row="${e.row}" title="Apagar">×</button>` : ''}</div>`).join('')}
-        ${edit ? `<div class="g-add">${ENTRY_TYPES.map(t => `<button data-add="${t[0]}">+ ${t[0]}</button>`).join('')}</div>` : ''}
+        ${edit ? `<div class="g-add">${ENTRY_TYPES.map(t => `<button data-add="${t[0]}">+ ${t[0]}</button>`).join('')}<button class="g-paste">Colar reserva</button></div>` : ''}
       </section>
       ${m ? `<section class="g-map">${mapHTML(m, opts.noFrame)}</section>` : ''}
       ${rel.length ? `<section class="g-rel"><h3>Do teu quadro</h3>${rel.map(it => { const s = snippet(it); return `
@@ -277,7 +323,8 @@
       });
       el.addEventListener('paste', e => { e.preventDefault(); document.execCommand('insertText', false, e.clipboardData.getData('text/plain')); });
     });
-    g.querySelectorAll('.g-add button').forEach(b => b.onclick = () => addEntry(G.days[G.idx], b.dataset.add));
+    g.querySelectorAll('.g-add button[data-add]').forEach(b => b.onclick = () => addEntry(G.days[G.idx], b.dataset.add));
+    g.querySelector('.g-paste').onclick = pasteBooking;
     g.querySelectorAll('.g-del').forEach(b => b.onclick = () => removeRow(+b.dataset.row));
     g.querySelector('.g-strip .on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
     g.querySelectorAll('.g-card').forEach(c => c.onclick = e => {
@@ -340,7 +387,18 @@ ${body}<p style="text-align:center;color:#888;font-size:12px">Feito com Wanderbo
     setTimeout(() => { print(); setTimeout(done, 1500); }, 100);
   }
 
-  const GUIDE_CSS = `[contenteditable="true"][data-ph]:empty:before{content:attr(data-ph);color:#a5adb5}
+  const GUIDE_CSS = `.g-sheet{position:absolute;inset:0;background:rgba(20,30,40,.35);display:flex;align-items:flex-end;justify-content:center;z-index:5}
+.g-sheet-in{background:#fff;width:100%;max-width:620px;max-height:92%;overflow:auto;border-radius:16px 16px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom))}
+@media (min-width:700px){.g-sheet{align-items:center}.g-sheet-in{border-radius:14px}}
+.g-sheet h2{margin:0 0 6px;font-size:20px}.g-sheet .muted{color:#6b7580;font-size:13.5px;margin:0 0 12px}
+.g-sheet textarea{width:100%;min-height:120px;border:1px solid #dfe3e6;border-radius:10px;padding:10px;font:inherit;font-size:14px;resize:vertical}
+.g-prow{display:flex;gap:10px;margin:12px 0}.g-prow label{flex:1;font-size:12px;font-weight:700;color:#6b7580}
+.g-prow select{display:block;width:100%;margin-top:4px;padding:9px;border:1px solid #dfe3e6;border-radius:8px;font:inherit;background:#fff}
+.g-pcard{cursor:text;outline:none;line-height:1.5}.g-pcard b{display:inline}.g-warn{background:#fff4e5;color:#8a5a00;border-radius:8px;padding:8px 10px;font-size:13px;margin-bottom:8px}
+.g-chk{display:flex;gap:8px;align-items:center;font-size:13.5px;margin-top:6px}
+.g-sheet .row{display:flex;gap:8px;margin-top:14px}.g-sheet .spacer{flex:1}.g-sheet .row button{padding:10px 14px;border-radius:8px;font-weight:600}
+.g-add .g-paste{border-style:solid;background:#1f2328;color:#fff;border-color:#1f2328}
+[contenteditable="true"][data-ph]:empty:before{content:attr(data-ph);color:#a5adb5}
 .g-body [contenteditable="true"]{outline:none;border-radius:6px;padding:4px 6px;margin:0 -6px;transition:background .15s}
 .g-body [contenteditable="true"]:hover{background:#f5f6f7}.g-body [contenteditable="true"]:focus{background:#f1f5fd;box-shadow:inset 0 0 0 1px #c9d7f2}
 .g-entry .g-rt[contenteditable="true"]{margin:0;padding:2px 4px}

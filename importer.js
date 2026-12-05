@@ -46,6 +46,8 @@
   /* células das tabelas vêm em formato draft-js */
   function draftCell(v) {
     if (!v) return '';
+    const iso = /^(\d{4})-(\d{2})-(\d{2})T00:00:00(\.000)?Z?$/.exec(v);
+    if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
     if (!String(v).startsWith('@@mn-draft-js:')) return esc(v);
     let d; try { d = JSON.parse(v.slice(14)); } catch { return esc(v); }
     return (d.blocks || []).map(b => {

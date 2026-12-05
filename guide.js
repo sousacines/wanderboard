@@ -118,6 +118,76 @@
   const sameDay = (a, b) => a && b && a.toDateString() === b.toDateString();
   const cleanHTML = h => String(h || '').replace(/<(script|style|iframe)[\s\S]*?<\/\1>/gi, '').replace(/\son\w+="[^"]*"/gi, '');
 
+  /* ---------- tempo (Open-Meteo, sem chave) ---------- */
+  const WX = { 0: '☀️', 1: '🌤️', 2: '⛅', 3: '☁️', 45: '🌫️', 48: '🌫️', 51: '🌦️', 53: '🌦️', 55: '🌧️', 61: '🌦️', 63: '🌧️', 65: '🌧️', 71: '🌨️', 73: '🌨️', 75: '❄️', 80: '🌦️', 81: '🌧️', 82: '⛈️', 95: '⛈️', 96: '⛈️', 99: '⛈️' };
+  let wxCache = {}; try { wxCache = JSON.parse(localStorage.getItem('wanderboard.wx')) || {}; } catch {}
+  async function weather(day) {
+    const m = mapQuery(day); if (!m || !day.date || !window.WanderMap?.geocode) return null;
+    const q = m.route ? m.to : m.q;
+    let ll = await window.WanderMap.geocode(q);
+    if (!ll) { const pl = plain(day.place).split('\n')[0].replace(/[|→].*$/, '').trim(); if (pl) ll = await window.WanderMap.geocode(pl); }
+    if (!ll) return null;
+    const ds = iso(day.date), today = new Date(); today.setHours(12, 0, 0, 0);
+    const ahead = Math.round((day.date - today) / 864e5);
+    const forecast = ahead >= 0 && ahead <= 15;
+    const key = ll.map(x => x.toFixed(2)).join(',') + '|' + ds + '|' + (forecast ? 'f' : 'c');
+    const hit = wxCache[key]; if (hit && (!forecast || Date.now() - hit.at < 3 * 3600e3)) return hit;
+    let url;
+    if (forecast) url = `https://api.open-meteo.com/v1/forecast?latitude=${ll[0]}&longitude=${ll[1]}&daily=weathercode,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&start_date=${ds}&end_date=${ds}`;
+    else {   // longe ou no passado: o mesmo dia no ano anterior, como referência do clima
+      const ref = new Date(day.date); ref.setFullYear(Math.min(ref.getFullYear(), today.getFullYear()) - (ahead >= 0 ? 1 : 0));
+      if (ahead < 0 && -ahead < 5) return null;
+      url = `https://archive-api.open-meteo.com/v1/archive?latitude=${ll[0]}&longitude=${ll[1]}&daily=weathercode,temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto&start_date=${iso(ref)}&end_date=${iso(ref)}`;
+    }
+    try {
+      const j = await (await fetch(url)).json(); const d = j.daily; if (!d) return null;
+      const r = { at: Date.now(), forecast, code: d.weathercode[0], max: Math.round(d.temperature_2m_max[0]), min: Math.round(d.temperature_2m_min[0]),
+        rain: forecast ? d.precipitation_probability_max?.[0] : null };
+      wxCache[key] = r; localStorage.setItem('wanderboard.wx', JSON.stringify(wxCache)); return r;
+    } catch { return null; }
+  }
+  async function fillWeather(day, el) {
+    if (!el || !navigator.onLine) return;
+    const w = await weather(day); if (!w || !el.isConnected) return;
+    el.innerHTML = `${WX[w.code] || '🌡️'} <b>${w.max}°</b> / ${w.min}°${w.rain != null ? ` · chuva ${w.rain}%` : ''}<small>${w.forecast ? 'previsão' : 'clima típico nesta data'}</small>`;
+    el.hidden = false;
+  }
+
+  /* ---------- câmbio (open.er-api.com, atualizado 1x por dia) ---------- */
+  let fx = null; try { fx = JSON.parse(localStorage.getItem('wanderboard.fx')); } catch {}
+  async function rates() {
+    if (fx && Date.now() - fx.at < 864e5) return fx.r;
+    try { const j = await (await fetch('https://open.er-api.com/v6/latest/EUR')).json(); if (j.rates) { fx = { at: Date.now(), r: j.rates }; localStorage.setItem('wanderboard.fx', JSON.stringify(fx)); } } catch {}
+    return fx?.r || null;
+  }
+  const CUR = { 'US$': 'USD', 'USD': 'USD', 'ARS': 'ARS', 'CLP': 'CLP', 'GBP': 'GBP', '£': 'GBP', 'BRL': 'BRL', 'R$': 'BRL', 'JPY': 'JPY', '¥': 'JPY', 'THB': 'THB', 'MXN': 'MXN', 'PEN': 'PEN', 'COP': 'COP', 'UYU': 'UYU', 'BOB': 'BOB', 'CHF': 'CHF', 'MAD': 'MAD', 'TRY': 'TRY', 'AED': 'AED', 'IDR': 'IDR', 'VND': 'VND', 'SGD': 'SGD', 'CNY': 'CNY', 'JOD': 'JOD', 'HUF': 'HUF', 'CAD': 'CAD', 'AUD': 'AUD' };
+  const numOf = s => { s = s.replace(/\s/g, ''); const lc = s.lastIndexOf(','), ld = s.lastIndexOf('.');
+    if (lc > -1 && ld > -1) s = lc > ld ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+    else if (lc > -1) s = /,\d{3}$/.test(s) ? s.replace(/,/g, '') : s.replace(',', '.');
+    else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, ''); return parseFloat(s); };
+  // acrescenta "≈ x €" a valores noutras moedas no texto do dia
+  function convertAmounts(root, r) {
+    if (!r) return;
+    const codes = Object.keys(CUR).map(c => c.replace(/[$]/g, '\\$')).join('|');
+    const re = new RegExp(`(?:(?<![A-Za-z])(${codes})\\s?(\\d[\\d.,\\s]*\\d|\\d)|(\\d[\\d.,\\s]*\\d|\\d)\\s?(${codes})(?![A-Za-z]))`, 'g');
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach(n => {
+      if (n.parentElement.closest('[contenteditable="true"],.g-fx')) return;
+      const t = n.textContent; let m, last = 0, frag = null;
+      re.lastIndex = 0;
+      while ((m = re.exec(t))) {
+        const code = CUR[m[1] || m[4]], v = numOf(m[2] || m[3]);
+        if (!code || !r[code] || !isFinite(v)) continue;
+        frag = frag || document.createDocumentFragment();
+        frag.append(t.slice(last, m.index + m[0].length));
+        const s = document.createElement('span'); s.className = 'g-fx'; s.textContent = ` ≈ ${(v / r[code]).toLocaleString('pt-PT', { maximumFractionDigits: v / r[code] < 100 ? 2 : 0 })} €`;
+        frag.append(s); last = m.index + m[0].length;
+      }
+      if (frag) { frag.append(t.slice(last)); n.replaceWith(frag); }
+    });
+  }
+
   /* ---------- vista dentro da app ---------- */
   let G = null;   // { board, days, idx, scope, table }
   const pad = n => String(n).padStart(2, '0');
@@ -268,6 +338,7 @@
       <div class="g-day-head">
         <div class="g-num">Dia ${i + 1} <span>de ${n}</span></div>
         <h2>${esc(fmtDate(day.date) || day.label)}</h2>
+        ${edit ? '<div class="g-wx" hidden></div>' : ''}
         ${show(day.place) ? ED('g-place', day.place, 'Onde? (cidade, zona…)', { edit, data: `data-f="place" data-row="${day.row}"` }) : ''}
       </div>
       ${show(day.plan) ? `<section class="g-plan"><h3>Roteiro</h3>${ED('g-rt', day.plan, 'O que vais fazer neste dia? Escreve à vontade…', { edit, data: `data-f="plan" data-row="${day.row}"` })}</section>` : ''}
@@ -335,6 +406,8 @@
       C.openBoard(it.boardId); C.focusItem?.(it.id);
     });
     g.querySelector('.g-body').scrollTop = 0;
+    fillWeather(day, g.querySelector('.g-wx'));
+    if (navigator.onLine || fx) rates().then(r => { if (G && G.days[G.idx] === day) convertAmounts(g.querySelector('.g-body'), r); });
     // deslizar para mudar de dia
     let sx = null;
     const body = g.querySelector('.g-body');
@@ -387,7 +460,10 @@ ${body}<p style="text-align:center;color:#888;font-size:12px">Feito com Wanderbo
     setTimeout(() => { print(); setTimeout(done, 1500); }, 100);
   }
 
-  const GUIDE_CSS = `.g-sheet{position:absolute;inset:0;background:rgba(20,30,40,.35);display:flex;align-items:flex-end;justify-content:center;z-index:5}
+  const GUIDE_CSS = `.g-wx{display:inline-flex;align-items:baseline;gap:6px;margin:4px 0 2px;font-size:15px;background:#f3f6fa;border-radius:999px;padding:4px 12px}
+.g-wx small{color:#8a949e;font-size:11.5px;margin-left:4px}
+.g-fx{color:#2e7d55;font-weight:600;font-size:.92em;white-space:nowrap}
+.g-sheet{position:absolute;inset:0;background:rgba(20,30,40,.35);display:flex;align-items:flex-end;justify-content:center;z-index:5}
 .g-sheet-in{background:#fff;width:100%;max-width:620px;max-height:92%;overflow:auto;border-radius:16px 16px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom))}
 @media (min-width:700px){.g-sheet{align-items:center}.g-sheet-in{border-radius:14px}}
 .g-sheet h2{margin:0 0 6px;font-size:20px}.g-sheet .muted{color:#6b7580;font-size:13.5px;margin:0 0 12px}

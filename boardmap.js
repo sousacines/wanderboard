@@ -128,5 +128,5 @@
     $('#bmap').hidden = true; document.body.classList.remove('guide-open');
   }
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#bmap').hidden) close(); });
-  window.WanderMap = { open, close, collect };
+  window.WanderMap = { open, close, collect, geocode };
 })();

@@ -169,7 +169,7 @@
   function convertAmounts(root, r) {
     if (!r) return;
     const codes = Object.keys(CUR).map(c => c.replace(/[$]/g, '\\$')).join('|');
-    const re = new RegExp(`(?:(?<![A-Za-z])(${codes})\\s?(\\d[\\d.,\\s]*\\d|\\d)|(\\d[\\d.,\\s]*\\d|\\d)\\s?(${codes})(?![A-Za-z]))`, 'g');
+    const re = new RegExp(`(?:(?<![A-Za-z])(${codes})\\s?(\\d[\\d.,\\s]*\\d|\\d)|(\\d[\\d.,\\s]*\\d|\\d)\\s?(${codes})(?![A-Za-z]))`, 'gi');
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); const nodes = [];
     while (walker.nextNode()) nodes.push(walker.currentNode);
     nodes.forEach(n => {
@@ -177,7 +177,7 @@
       const t = n.textContent; let m, last = 0, frag = null;
       re.lastIndex = 0;
       while ((m = re.exec(t))) {
-        const code = CUR[m[1] || m[4]], v = numOf(m[2] || m[3]);
+        const code = CUR[(m[1] || m[4]).toUpperCase()], v = numOf(m[2] || m[3]);
         if (!code || !r[code] || !isFinite(v)) continue;
         frag = frag || document.createDocumentFragment();
         frag.append(t.slice(last, m.index + m[0].length));

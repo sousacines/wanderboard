@@ -202,3 +202,6 @@ dialog .row .spacer{flex:1}
 .item.board.tile .open{display:none}
 .item.board.tile>div:nth-child(2){width:100%}
 .item.board.tile{background:transparent!important}
+.item.image:not(.sel) .cap:empty{display:none}
+.item.column:not(.sel)>.body .title:empty:before{content:''}
+.item.note:not(.sel) .rt:empty:before{content:''}

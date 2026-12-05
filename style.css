@@ -192,3 +192,12 @@ dialog .row .spacer{flex:1}
 }
 .item.todo .title:empty{display:none}
 .item.todo.sel .title:empty{display:block}
+/* quadro como mosaico no canvas */
+.item.board.tile{flex-direction:column;gap:6px;padding:0;background:transparent;box-shadow:none;align-items:center;text-align:center}
+.item.board.tile .ico{width:72px;height:72px;border-radius:12px;box-shadow:var(--shadow);font-size:26px}
+.item.board.tile.sel{box-shadow:none}
+.item.board.tile.sel .ico{box-shadow:0 0 0 2px var(--sel),var(--shadow)}
+.item.board.tile .title{font-size:12px;font-weight:600;line-height:1.3}
+.item.board.tile .count{font-size:11px}
+.item.board.tile .open{display:none}
+.item.board.tile>div:nth-child(2){width:100%}

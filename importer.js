@@ -138,13 +138,17 @@
     // percorrer cada quadro
     for (const bid of ids) if (E[bid].t === 'BOARD') {
       const wb = B(bid);
-      let maxX = 0;
+      let maxX = -Infinity, minY = Infinity;
       const placeLater = [];
       for (const id of sortKids(kids[bid] || [])) {
         const e = E[id];
         if (e.t === 'TASK') continue;
         const it = mkItem(id, wb); if (!it) continue;
-        if (e.s === 'CANVAS' && e.pos?.x != null) { it.x = Math.round(e.pos.x * GU); it.y = Math.round(e.pos.y * GU); maxX = Math.max(maxX, it.x + it.w); }
+        if (e.s === 'CANVAS' && e.pos?.x != null) {
+          it.x = Math.round(e.pos.x * GU); it.y = Math.round(e.pos.y * GU);
+          if (it.type === 'board') it.w = 90;
+          maxX = Math.max(maxX, it.x + it.w); minY = Math.min(minY, it.y);
+        }
         else placeLater.push(it);       // "por organizar" no Milanote
         items[it.id] = it;
         if (it.type === 'column') {
@@ -155,7 +159,7 @@
         }
       }
       if (placeLater.length) {
-        const col = { id: 'miu' + bid, boardId: wb, type: 'column', title: 'Por organizar', children: [], x: maxX + 60, y: 30, w: 300, color: 'transparent' };
+        const col = { id: 'miu' + bid, boardId: wb, type: 'column', title: 'Por organizar', children: [], x: isFinite(maxX) ? maxX + 60 : 60, y: isFinite(minY) ? minY : 30, w: 300, color: 'transparent' };
         items[col.id] = col;
         for (const it of placeLater) { it.columnId = col.id; col.children.push(it.id); }
       }

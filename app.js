@@ -143,8 +143,9 @@ function addItem(type, x, y, extra = {}) {
   if (type === 'column') { it.title = ''; it.children = []; it.w = 300; it.color = 'transparent'; }
   if (type === 'table') { it.rows = [['', '', ''], ['', '', ''], ['', '', '']]; it.w = 420; }
   if (type === 'board') {
+    it.w = 90;
     const b = { id: uid(), title: extra.title || 'Novo quadro', parentId: current, color: BOARD_COLORS[Object.keys(state.boards).length % BOARD_COLORS.length], created: Date.now() };
-    state.boards[b.id] = b; it.ref = b.id; it.w = 220;
+    state.boards[b.id] = b; it.ref = b.id;
   }
   state.items[it.id] = it;
   touch();
@@ -176,6 +177,10 @@ function deleteBoardDeep(bid) {
 function openBoard(id) {
   current = id; sel.clear(); selArrow = null; setTool(null);
   const saved = state.boards[id].view; view = saved ? { ...saved } : { x: 120, y: 40, z: 1 };
+  if (!saved) {                                 // primeira vez: mostrar o canto do conteúdo
+    const its = itemsOf(id).filter(i => !i.columnId);
+    if (its.length) { const mx = Math.min(...its.map(i => i.x)), my = Math.min(...its.map(i => i.y)); view = { x: 40 - mx, y: 70 - my, z: 1 }; }
+  }
   $('#home').hidden = true; $('#board-title').hidden = false;
   location.hash = id;
   render();
@@ -278,7 +283,7 @@ const esc = s => (s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 
 function renderItem(it) {
   const el = document.createElement('div');
-  el.className = `item ${it.type}` + (sel.has(it.id) ? ' sel' : '');
+  el.className = `item ${it.type}` + (sel.has(it.id) ? ' sel' : '') + (it.type === 'board' && !it.columnId ? ' tile' : '');
   el.dataset.id = it.id;
   el.style.left = it.x + 'px'; el.style.top = it.y + 'px'; el.style.width = it.w + 'px';
   if (it.type !== 'column') el.style.background = it.color;
@@ -386,6 +391,8 @@ function renderItem(it) {
     open.addEventListener('pointerdown', e => e.stopPropagation());
     open.onclick = () => openBoard(it.ref);
     el.append(ico, txt, open);
+    ico.addEventListener('click', () => { if (!justDragged) openBoard(it.ref); });
+    ico.style.cursor = 'pointer';
     el.addEventListener('dblclick', e => { if (!e.target.isContentEditable) openBoard(it.ref); });
   }
 
@@ -592,9 +599,11 @@ function highlightColumn(cx, cy, id) {
   const c = columnAt(cx, cy, id); if (c) c.classList.add('drop');
 }
 
+let justDragged = false;
 function endDrag(e) {
   pointers.delete(e.pointerId);
   if (!drag) return;
+  if (drag.started || drag.kind === 'marquee' || drag.kind === 'resize') { justDragged = true; setTimeout(() => justDragged = false, 50); }
   if (drag.kind === 'pinch') { if (pointers.size < 2) drag = null; return; }
   if (drag.kind === 'marquee') { $('#marquee').style.display = 'none'; drag = null; return; }
   if (drag.kind === 'move' && drag.started) {

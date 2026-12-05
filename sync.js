@@ -10,7 +10,7 @@
   const LS = k => 'wanderboard.' + k;
   let token = null, tokenExp = 0, tokenClient = null, busy = false, again = false;
   let ids = JSON.parse(localStorage.getItem(LS('driveIds')) || '{}');   // folder, imgFolder, data
-  let remoteImgs = null;                                                // Set de nomes já no Drive
+  let remoteImgs = null, listedAt = 0;                                                // Set de nomes já no Drive
 
   const clientId = () => localStorage.getItem(LS('clientId')) || window.CADERNO_CLIENT_ID || '';
   const enabled = () => localStorage.getItem(LS('sync')) === 'on' && !!clientId();
@@ -177,9 +177,11 @@
     try { return await download(id); } catch { return null; }
   }
   async function syncImages(state) { // devolve quantas imagens foram recebidas
-    if (!remoteImgs) remoteImgs = await listRemoteImgs();
     const used = imageRefs(state);
     const local = new Set(await C.dbKeys('img'));
+    // voltar a listar o Drive se faltam imagens que outro aparelho pode já ter enviado
+    const missing = remoteImgs && [...used].some(id => !local.has(id) && !remoteImgs.has(id));
+    if (!remoteImgs || (missing && Date.now() - listedAt > 120000)) { remoteImgs = await listRemoteImgs(); listedAt = Date.now(); }
     const up = [...used].filter(id => local.has(id) && !remoteImgs.has(id));
     const down = [...used].filter(id => !local.has(id) && remoteImgs.has(id));
     let done = 0, got = 0, lastRender = Date.now();

@@ -41,29 +41,33 @@
     if (/^(descri|plano|programa|atividade|roteiro|o que|plan)/.test(n)) return 'plan';
     return 'extra';
   }
+  function columns(table) {
+    const roles = table.rows[0].map(role);
+    const cDate = Math.max(0, roles.indexOf('date')), cPlace = roles.indexOf('place'), cPlan = roles.indexOf('plan');
+    const cLab = cPlace > -1 ? cPlace : (cDate === 0 ? 1 : 0);
+    return { roles, cDate, cPlace, cPlan, cLab };
+  }
   function buildDays(table, board) {
-    const head = table.rows[0], roles = head.map(role);
-    const col = r => roles.indexOf(r);
-    const cDate = col('date'), cPlace = col('place'), cPlan = col('plan');
+    const head = table.rows[0], { roles, cDate, cPlace, cPlan, cLab } = columns(table);
     const days = [];
-    table.rows.slice(1).forEach(r => {
+    table.rows.forEach((r, ri) => {
+      if (!ri) return;
       const has = r.some(c => plain(c));
-      if (!has) return;
       const dateTxt = plain(r[cDate]);
       if (dateTxt || !days.length) {
-        days.push({ label: dateTxt || 'Dia 1', date: parseDate(dateTxt), place: cPlace > -1 ? r[cPlace] : '', plan: cPlan > -1 ? r[cPlan] : '', entries: [],
-          extras: roles.map((ro, i) => ro === 'extra' && plain(r[i]) ? { label: plain(head[i]) || 'Notas', html: r[i] } : null).filter(Boolean) });
+        if (!has && !days.length) return;
+        days.push({ row: ri, last: ri, label: dateTxt || 'Dia 1', date: parseDate(dateTxt), place: cPlace > -1 ? r[cPlace] : '', plan: cPlan > -1 ? r[cPlan] : '', entries: [],
+          extras: roles.map((ro, i) => ro === 'extra' && i !== cLab ? { row: ri, col: i, label: plain(head[i]) || 'Notas', html: r[i] || '' } : null).filter(Boolean) });
       } else {
-        const d = days[days.length - 1];
-        const label = plain(r[cPlace > -1 ? cPlace : 0]) || 'Nota';
-        const body = r.map((c, i) => (i !== cDate && i !== (cPlace > -1 ? cPlace : 0) && plain(c)) ? c : '').filter(Boolean).join('<br>');
-        d.entries.push({ label, html: body });
+        const d = days[days.length - 1]; d.last = ri;
+        if (!has) return;
+        const bodyCols = r.map((c, i) => (i !== cDate && i !== cLab && plain(c)) ? i : -1).filter(i => i > -1);
+        d.entries.push({ row: ri, label: plain(r[cLab]) || 'Nota', html: bodyCols.map(i => r[i]).join('<br>'), cols: bodyCols });
       }
     });
-    // sem datas na tabela mas com datas da viagem: contar a partir da partida
     if (board.tripStart) {
       const s = new Date(board.tripStart + 'T12:00');
-      days.forEach((d, i) => { if (!d.date && /^dia\s*\d+/i.test(d.label)) { const n = +d.label.match(/\d+/)[0] - 1; d.date = new Date(+s + n * 864e5); } else if (!d.date && !plain(d.label)) d.date = new Date(+s + i * 864e5); });
+      days.forEach((d, i) => { if (!d.date && /^dia\s*\d+/i.test(d.label)) { const n = +d.label.match(/\d+/)[0] - 1; d.date = new Date(+s + n * 864e5); } });
     }
     return days;
   }
@@ -116,48 +120,118 @@
 
   /* ---------- vista dentro da app ---------- */
   let G = null;   // { board, days, idx, scope, table }
-  function open() {
+  const pad = n => String(n).padStart(2, '0');
+  const dmy = d => pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear();
+  const iso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+
+  function open(startIdx) {
     const bid = C.current; if (!bid) return;
     const board = C.state.boards[bid], table = findItinerary(bid);
     const g = $('#guide');
-    if (!table) {
-      g.innerHTML = `<header class="g-top"><button class="g-back" style="width:auto;font-size:15px;padding:0 10px">← Voltar ao quadro</button></header>
-        <div class="g-empty"><h2>Ainda não há itinerário neste quadro</h2>
-        <p>O guia é feito a partir de uma tabela cuja primeira coluna se chama <b>DIA</b> ou <b>DATA</b> (e, se quiseres, <b>LOCAL</b> e <b>PLANO</b> ou <b>DESCRIÇÃO</b>). Linhas sem data ficam no dia de cima, como hotéis e transportes.</p>
-        <button class="primary g-mk">Criar tabela de itinerário</button></div>`;
-      g.hidden = false; document.body.classList.add('guide-open');
-      g.querySelector('.g-back').onclick = close;
-      g.querySelector('.g-mk').onclick = () => {
-        close();
-        const p = C.centerSpot(); C.addItem('table', p.x, p.y, { w: 620, rows: [['DIA', 'LOCAL', 'PLANO', 'NOTAS'], ['Dia 1', '', '', ''], ['Dia 2', '', '', ''], ['Dia 3', '', '', '']] });
-        C.render();
-      };
-      return;
-    }
+    g.hidden = false; document.body.classList.add('guide-open');
+    if (!table) return setup(board);
     const days = buildDays(table, board);
-    const today = new Date(); let idx = days.findIndex(d => sameDay(d.date, today));
+    let idx = startIdx ?? days.findIndex(d => sameDay(d.date, new Date()));
     if (idx < 0) idx = 0;
     G = { board, days, idx, table, scope: new Set(boardsUnder(bid)) };
-    g.hidden = false; document.body.classList.add('guide-open');
     draw();
   }
-  function close() { $('#guide').hidden = true; document.body.classList.remove('guide-open'); G = null; }
+  function close() { $('#guide').hidden = true; document.body.classList.remove('guide-open'); G = null; C.render(); }
 
+  /* primeiro uso: um único passo para criar o guia */
+  function setup(board) {
+    const g = $('#guide');
+    const s = board.tripStart || '', e = board.tripEnd || '';
+    g.innerHTML = `<header class="g-top"><button class="g-back" title="Voltar ao quadro">←</button>
+        <div class="g-title"><b>${esc(board.title)}</b><small>Guia por dia</small></div></header>
+      <div class="g-setup">
+        <div class="g-ill">${'<span></span>'.repeat(3)}</div>
+        <h2>Cria o guia deste quadro</h2>
+        <p>Escolhe as datas e fica pronto um dia por página, onde escreves o plano, o alojamento, os transportes e as notas. Os mapas aparecem sozinhos.</p>
+        <div class="g-dates"><label>Primeiro dia<input type="date" id="gs-start" value="${s}"></label><label>Último dia<input type="date" id="gs-end" value="${e}"></label></div>
+        <button class="primary g-go">Criar guia</button>
+        <button class="g-nodate">Ainda não sei as datas · começar com 3 dias</button>
+      </div>`;
+    g.querySelector('.g-back').onclick = close;
+    const make = (start, end) => {
+      let rows;
+      if (start && end) {
+        const a = new Date(start + 'T12:00'), b = new Date(end + 'T12:00');
+        const n = Math.max(1, Math.min(120, Math.round((b - a) / 864e5) + 1));
+        rows = Array.from({ length: n }, (_, i) => [dmy(new Date(+a + i * 864e5)), '', '', '']);
+        board.tripStart = start; board.tripEnd = end;
+      } else rows = [1, 2, 3].map(n => ['Dia ' + n, '', '', '']);
+      const p = C.centerSpot();
+      C.addItem('table', p.x, p.y, { w: 640, rows: [['DIA', 'LOCAL', 'PLANO', 'NOTAS'], ...rows] });
+      if (!board.kind) board.kind = 'trip';
+      C.touch(); open(0);
+    };
+    g.querySelector('.g-go').onclick = () => {
+      let a = g.querySelector('#gs-start').value, b = g.querySelector('#gs-end').value;
+      if (!a) return g.querySelector('#gs-start').focus();
+      if (!b) b = a; if (b < a) [a, b] = [b, a];
+      make(a, b);
+    };
+    g.querySelector('.g-nodate').onclick = () => make(null, null);
+  }
+
+  /* ---------- editar a tabela a partir do guia ---------- */
+  function ensureCol(kind) {
+    const t = G.table, cols = columns(t);
+    const c = kind === 'place' ? cols.cPlace : cols.cPlan;
+    if (c > -1) return c;
+    t.rows.forEach((r, i) => r.push(i ? '' : (kind === 'place' ? 'LOCAL' : 'PLANO')));
+    if (t.hdr) t.hdr.forEach((r, i) => r.push(i === 0));
+    return t.rows[0].length - 1;
+  }
+  function setCell(r, c, html) { G.table.rows[r][c] = html; C.touch(); }
+  function rebuild(keepIdx) { G.days = buildDays(G.table, G.board); G.idx = Math.min(keepIdx ?? G.idx, G.days.length - 1); }
+  function addEntry(day, label) {
+    const t = G.table, { cLab } = columns(t), cPlan = ensureCol('plan');
+    const row = t.rows[0].map(() => ''); row[cLab] = label;
+    t.rows.splice(day.last + 1, 0, row); if (t.hdr) t.hdr.splice(day.last + 1, 0, row.map(() => false));
+    C.touch(); rebuild(); draw();
+    const ent = [...document.querySelectorAll('.g-entry')].pop()?.querySelector('.g-rt'); ent?.focus();
+  }
+  function addDay() {
+    const t = G.table, { cDate } = columns(t), last = G.days[G.days.length - 1];
+    const row = t.rows[0].map(() => '');
+    row[cDate] = last?.date ? dmy(new Date(+last.date + 864e5)) : 'Dia ' + (G.days.length + 1);
+    t.rows.push(row); if (t.hdr) t.hdr.push(row.map(() => false));
+    if (G.board.tripEnd && last?.date) G.board.tripEnd = iso(new Date(+last.date + 864e5));
+    C.touch(); rebuild(G.days.length); draw();
+  }
+  function removeRow(r) {
+    G.table.rows.splice(r, 1); if (G.table.hdr) G.table.hdr.splice(r, 1);
+    C.touch(); rebuild(); draw();
+  }
+
+  const ED = (cls, html, ph, attrs) => `<div class="${cls}" contenteditable="${attrs.edit ? 'true' : 'false'}" data-ph="${esc(ph)}" ${attrs.data || ''}>${cleanHTML(html)}</div>`;
+  const ENTRY_TYPES = [['Alojamento', 'Hotel, morada, check-in…'], ['Transporte', 'Voo, comboio, transfer, horários…'], ['Atividade', 'Visita, tour, reserva…'], ['Restaurante', 'Onde comer…'], ['Nota', 'Qualquer coisa a lembrar…']];
+  function mapHTML(m, noFrame) {
+    if (!m) return '';
+    return `<h3>${m.route ? 'Percurso' : 'Mapa'}</h3>
+      ${noFrame ? '' : `<div class="g-frame"><iframe loading="lazy" referrerpolicy="no-referrer-when-downgrade" src="${esc(embedUrl(m))}"></iframe></div>`}
+      <a class="g-maplink" href="${esc(openUrl(m))}" target="_blank" rel="noopener">Abrir no Google Maps ${m.route ? `(${esc(m.from)} → ${esc(m.to)})` : ''}</a>`;
+  }
   function dayHTML(day, i, n, opts = {}) {
-    const m = mapQuery(day);
-    const rel = opts.related || [];
+    const m = mapQuery(day), rel = opts.related || [], edit = !!opts.edit;
+    const show = (h) => edit || plain(h);
+    const ph = l => (ENTRY_TYPES.find(t => norm(t[0]) === norm(l)) || [, 'Escreve aqui…'])[1];
     return `
       <div class="g-day-head">
         <div class="g-num">Dia ${i + 1} <span>de ${n}</span></div>
         <h2>${esc(fmtDate(day.date) || day.label)}</h2>
-        ${plain(day.place) ? `<div class="g-place">${esc(plain(day.place))}</div>` : ''}
+        ${show(day.place) ? ED('g-place', day.place, 'Onde? (cidade, zona…)', { edit, data: `data-f="place" data-row="${day.row}"` }) : ''}
       </div>
-      ${plain(day.plan) ? `<section class="g-plan"><h3>Roteiro</h3><div class="g-rt">${cleanHTML(day.plan)}</div></section>` : ''}
-      ${day.entries.length || day.extras.length ? `<section class="g-entries">${[...day.extras, ...day.entries].map(e => `
-        <div class="g-entry"><div class="g-lab">${esc(e.label)}</div><div class="g-rt">${cleanHTML(e.html)}</div></div>`).join('')}</section>` : ''}
-      ${m ? `<section class="g-map"><h3>${m.route ? 'Percurso' : 'Mapa'}</h3>
-        ${opts.noFrame ? '' : `<div class="g-frame"><iframe loading="lazy" referrerpolicy="no-referrer-when-downgrade" src="${esc(embedUrl(m))}"></iframe></div>`}
-        <a class="g-maplink" href="${esc(openUrl(m))}" target="_blank" rel="noopener">Abrir no Google Maps ${m.route ? `(${esc(m.from)} → ${esc(m.to)})` : ''}</a></section>` : ''}
+      ${show(day.plan) ? `<section class="g-plan"><h3>Roteiro</h3>${ED('g-rt', day.plan, 'O que vais fazer neste dia? Escreve à vontade…', { edit, data: `data-f="plan" data-row="${day.row}"` })}</section>` : ''}
+      <section class="g-entries">${[...day.extras.filter(e => edit || plain(e.html)).map(e => ({ ...e, extra: true })), ...day.entries].map(e => `
+        <div class="g-entry"><div class="g-lab">${esc(e.label)}</div>
+          ${ED('g-rt', e.html, ph(e.label), { edit, data: e.extra ? `data-f="cell" data-row="${e.row}" data-col="${e.col}"` : `data-f="entry" data-row="${e.row}"` })}
+          ${edit && !e.extra ? `<button class="g-del" data-row="${e.row}" title="Apagar">×</button>` : ''}</div>`).join('')}
+        ${edit ? `<div class="g-add">${ENTRY_TYPES.map(t => `<button data-add="${t[0]}">+ ${t[0]}</button>`).join('')}</div>` : ''}
+      </section>
+      ${m ? `<section class="g-map">${mapHTML(m, opts.noFrame)}</section>` : ''}
       ${rel.length ? `<section class="g-rel"><h3>Do teu quadro</h3>${rel.map(it => { const s = snippet(it); return `
         <div class="g-card" data-id="${it.id}"><b>${esc(s.head)}</b>${s.body ? `<p>${esc(s.body).replace(/\n/g, '<br>')}</p>` : ''}${it.url ? `<a href="${esc(it.url)}" target="_blank" rel="noopener">${esc(it.url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 50))}</a>` : ''}</div>`; }).join('')}</section>` : ''}`;
   }
@@ -168,17 +242,41 @@
     g.innerHTML = `
       <header class="g-top">
         <button class="g-back" title="Voltar ao quadro">←</button>
-        <div class="g-title"><b>${esc(board.title)}</b><small>Guia de viagem · ${days.length} dias</small></div>
+        <div class="g-title"><b>${esc(board.title)}</b><small>Guia por dia · ${days.length} dias</small></div>
         <button class="g-dl" title="Descarregar o guia completo (HTML) para ver offline ou imprimir">Descarregar</button>
       </header>
-      <nav class="g-strip">${days.map((d, i) => `<button class="${i === idx ? 'on' : ''}${sameDay(d.date, new Date()) ? ' today' : ''}" data-i="${i}"><b>${i + 1}</b><small>${d.date ? d.date.getDate() + ' ' + MES[d.date.getMonth()].slice(0, 3) : esc(d.label).slice(0, 6)}</small></button>`).join('')}</nav>
-      <article class="g-body">${dayHTML(day, idx, days.length, { related: navigator.onLine !== undefined ? related(day, G.scope, G.table) : [] })}</article>
+      <nav class="g-strip">${days.map((d, i) => `<button class="${i === idx ? 'on' : ''}${sameDay(d.date, new Date()) ? ' today' : ''}" data-i="${i}"><b>${i + 1}</b><small>${d.date ? d.date.getDate() + ' ' + MES[d.date.getMonth()].slice(0, 3) : esc(d.label).slice(0, 6)}</small></button>`).join('')}<button class="g-addday" title="Acrescentar um dia">+</button></nav>
+      <article class="g-body">${dayHTML(day, idx, days.length, { edit: true, related: related(day, G.scope, G.table) })}</article>
       <footer class="g-nav"><button class="g-prev" ${idx ? '' : 'disabled'}>← Dia anterior</button><button class="g-next" ${idx < days.length - 1 ? '' : 'disabled'}>Dia seguinte →</button></footer>`;
     g.querySelector('.g-back').onclick = close;
     g.querySelector('.g-prev').onclick = () => go(idx - 1);
     g.querySelector('.g-next').onclick = () => go(idx + 1);
     g.querySelector('.g-dl').onclick = download;
-    g.querySelectorAll('.g-strip button').forEach(b => b.onclick = () => go(+b.dataset.i));
+    g.querySelectorAll('.g-strip button[data-i]').forEach(b => b.onclick = () => go(+b.dataset.i));
+    g.querySelector('.g-addday').onclick = addDay;
+    // edição direta: cada campo grava na tabela do itinerário
+    g.querySelectorAll('.g-body [contenteditable="true"]').forEach(el => {
+      el.addEventListener('input', () => {
+        const r = +el.dataset.row, f = el.dataset.f, html = el.innerHTML;
+        if (f === 'place') setCell(r, ensureCol('place'), html);
+        else if (f === 'plan') setCell(r, ensureCol('plan'), html);
+        else if (f === 'cell') setCell(r, +el.dataset.col, html);
+        else if (f === 'entry') {
+          const t = G.table, { cDate, cLab } = columns(t), cp = ensureCol('plan');
+          t.rows[r].forEach((_, i) => { if (i !== cDate && i !== cLab && i !== cp) t.rows[r][i] = ''; });
+          setCell(r, cp, html);
+        }
+      });
+      el.addEventListener('blur', () => {
+        if (el.dataset.f !== 'place' && el.dataset.f !== 'plan') return;
+        rebuild(); const m = mapQuery(G.days[G.idx]); const sec = g.querySelector('.g-map');
+        if (m && sec) sec.innerHTML = mapHTML(m);
+        else if (m) { const s2 = document.createElement('section'); s2.className = 'g-map'; s2.innerHTML = mapHTML(m); g.querySelector('.g-entries').after(s2); }
+      });
+      el.addEventListener('paste', e => { e.preventDefault(); document.execCommand('insertText', false, e.clipboardData.getData('text/plain')); });
+    });
+    g.querySelectorAll('.g-add button').forEach(b => b.onclick = () => addEntry(G.days[G.idx], b.dataset.add));
+    g.querySelectorAll('.g-del').forEach(b => b.onclick = () => removeRow(+b.dataset.row));
     g.querySelector('.g-strip .on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
     g.querySelectorAll('.g-card').forEach(c => c.onclick = e => {
       if (e.target.closest('a')) return;
@@ -194,10 +292,10 @@
     body.addEventListener('touchstart', e => { sx = e.touches[0].clientX; }, { passive: true });
     body.addEventListener('touchend', e => {
       if (sx == null) return; const dx = e.changedTouches[0].clientX - sx; sx = null;
-      if (Math.abs(dx) > 70 && !e.target.closest('.g-frame')) go(idx + (dx < 0 ? 1 : -1));
+      if (Math.abs(dx) > 70 && !e.target.closest('.g-frame,[contenteditable="true"]')) go(idx + (dx < 0 ? 1 : -1));
     });
   }
-  function go(i) { if (!G || i < 0 || i >= G.days.length) return; G.idx = i; draw(); }
+  function go(i) { if (!G || i < 0 || i >= G.days.length) return; rebuild(i); draw(); }
 
   /* ---------- ficheiro HTML independente ---------- */
   function download() {
@@ -205,7 +303,7 @@
     const css = `body{font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#1f2328;background:#eceeef;margin:0}
 main{max-width:760px;margin:0 auto;padding:16px}
 .cover{background:#fff;border-radius:12px;padding:28px 22px;margin-bottom:16px;text-align:center}
-.cover h1{font-family:Iowan Old Style,Palatino,Georgia,serif;font-size:32px;margin:0 0 6px}
+.cover h1{font-size:30px;font-weight:700;letter-spacing:-.01em;margin:0 0 6px}
 .toc{columns:2;font-size:14px;text-align:left;margin-top:16px}.toc a{color:inherit}
 .day{background:#fff;border-radius:12px;padding:22px;margin-bottom:16px;page-break-after:always;break-after:page}
 ${GUIDE_CSS}
@@ -214,7 +312,7 @@ ${GUIDE_CSS}
     const toc = days.map((d, i) => `<div><a href="#d${i + 1}">Dia ${i + 1} · ${esc(d.date ? d.date.getDate() + ' ' + MES[d.date.getMonth()].slice(0, 3) : d.label)} — ${esc(plain(d.plan || d.place).split('\n')[0].slice(0, 40))}</a></div>`).join('');
     const html = `<!DOCTYPE html><html lang="pt-PT"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(board.title)} · Guia de viagem</title><style>${css}</style></head><body><main>
-<div class="cover"><h1>${esc(board.title)}</h1><div>Guia de viagem · ${days.length} dias</div><nav class="toc">${toc}</nav></div>
+<div class="cover"><h1>${esc(board.title)}</h1><div>Guia por dia · ${days.length} dias</div><nav class="toc">${toc}</nav></div>
 ${body}<p style="text-align:center;color:#888;font-size:12px">Feito com Wanderboard · ${new Date().toLocaleDateString('pt-PT')}</p></main></body></html>`;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
@@ -222,7 +320,14 @@ ${body}<p style="text-align:center;color:#888;font-size:12px">Feito com Wanderbo
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
 
-  const GUIDE_CSS = `.g-day-head h2{font-family:Iowan Old Style,Palatino,Georgia,serif;font-size:26px;margin:2px 0 4px;font-weight:600}
+  const GUIDE_CSS = `[contenteditable="true"][data-ph]:empty:before{content:attr(data-ph);color:#a5adb5}
+.g-body [contenteditable="true"]{outline:none;border-radius:6px;padding:4px 6px;margin:0 -6px;transition:background .15s}
+.g-body [contenteditable="true"]:hover{background:#f5f6f7}.g-body [contenteditable="true"]:focus{background:#f1f5fd;box-shadow:inset 0 0 0 1px #c9d7f2}
+.g-entry .g-rt[contenteditable="true"]{margin:0;padding:2px 4px}
+.g-entry{position:relative}.g-del{position:absolute;top:6px;right:6px;width:26px;height:26px;border-radius:6px;color:#a5adb5;font-size:18px;line-height:1}.g-del:hover{background:#e9ebed;color:#333}
+.g-add{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.g-add button{font-size:12.5px;font-weight:600;color:#5f6b76;padding:6px 10px;border-radius:999px;border:1px dashed #cfd5da}
+.g-add button:hover{border-style:solid;color:#1f2328}
+.g-day-head h2{font-size:24px;margin:2px 0 4px;font-weight:700;letter-spacing:-.01em}
 .g-num{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#d0473a}.g-num span{color:#999;font-weight:500}
 .g-place{color:#5f6b76;font-weight:600;font-size:14px;text-transform:uppercase;letter-spacing:.03em}
 .g-body section,.day section{margin-top:20px}
@@ -241,7 +346,8 @@ section h3{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#8
 
   document.addEventListener('keydown', e => {
     if (!G) return;
-    if (e.key === 'Escape') close();
+    if (e.key === 'Escape') { if (e.target.isContentEditable) return e.target.blur(); close(); }
+    if (e.target.isContentEditable || e.target.tagName === 'INPUT') return;
     if (e.key === 'ArrowRight') go(G.idx + 1);
     if (e.key === 'ArrowLeft') go(G.idx - 1);
   });

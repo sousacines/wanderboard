@@ -185,10 +185,15 @@ function deleteBoardDeep(bid) {
 /* ---------- vista / navegação ---------- */
 function openBoard(id) {
   current = id; sel.clear(); selArrow = null; setTool(null);
-  const saved = state.boards[id].view; view = saved ? { ...saved } : { x: 120, y: 40, z: 1 };
+  // a vista (zoom/posição) é de cada aparelho: o telemóvel não herda a do computador
+  let saved = null; try { saved = JSON.parse(localStorage.getItem('wanderboard.view.' + id)); } catch {}
+  const small = innerWidth < 700;
+  view = saved ? { ...saved } : { x: 120, y: 40, z: 1 };
   if (!saved) {                                 // primeira vez: mostrar o canto do conteúdo
     const its = itemsOf(id).filter(i => !i.columnId);
-    if (its.length) { const mx = Math.min(...its.map(i => i.x)), my = Math.min(...its.map(i => i.y)); view = { x: 40 - mx, y: 70 - my, z: 1 }; }
+    const z = small ? 0.6 : 1;
+    if (its.length) { const mx = Math.min(...its.map(i => i.x)), my = Math.min(...its.map(i => i.y)); view = { x: (small ? 12 : 40) - mx * z, y: 60 - my * z, z }; }
+    else view.z = z;
   }
   $('#home').hidden = true; $('#board-title').hidden = false;
   location.hash = id;
@@ -203,7 +208,7 @@ function applyView() {
   $('#btn-zoom-reset').textContent = Math.round(view.z * 100) + '%';
   $('#viewport').style.backgroundPosition = `${view.x}px ${view.y}px`;
   $('#viewport').style.backgroundSize = `${22 * view.z}px ${22 * view.z}px`;
-  if (current && state.boards[current]) state.boards[current].view = { ...view };
+  if (current) { clearTimeout(applyView.t); const id = current, v = { ...view }; applyView.t = setTimeout(() => localStorage.setItem('wanderboard.view.' + id, JSON.stringify(v)), 300); }
 }
 function toWorld(cx, cy) {
   const r = $('#viewport').getBoundingClientRect();
@@ -504,7 +509,7 @@ function tripText(b, short) {
 function renderTripChip() {
   const chip = $('#trip-chip'); if (!chip) return;
   const b = current && state.boards[current];
-  chip.hidden = !b;
+  chip.hidden = !b; $('#guide-btn').hidden = !b;
   if (!b) return;
   chip.innerHTML = icon('cal') + '<span></span>';
   chip.querySelector('span').textContent = tripText(b) || 'Datas da viagem';
@@ -615,7 +620,12 @@ const pointers = new Map();
 
 $('#viewport').addEventListener('pointerdown', e => {
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (pointers.size === 2) { drag = { kind: 'pinch', d: pinchDist(), z: view.z }; return; }
+  if (pointers.size === 2) {
+    if (drag?.t) clearTimeout(drag.t);
+    if (drag?.kind === 'move' && drag.started) render();
+    document.querySelectorAll('.lifted').forEach(x => x.classList.remove('lifted'));
+    drag = { kind: 'pinch', d: pinchDist(), z: view.z }; return;
+  }
   const itemEl = e.target.closest('.item');
   if (tool === 'arrow') {
     if (!itemEl) return setTool(null);
@@ -637,6 +647,19 @@ $('#viewport').addEventListener('pointerdown', e => {
     return;
   }
   const id = itemEl.dataset.id, it = state.items[id];
+  if (e.pointerType === 'touch' && !e.target.closest('[contenteditable="true"],.resize,.del,.swatches,button,input,a')) {
+    // no telemóvel: deslizar move a vista; tocar e manter (0,3 s) pega no cartão; tocar seleciona/edita
+    drag = { kind: 'press', id, el: itemEl, sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, field: e.target.closest('[data-ed]'), pid: e.pointerId,
+             t: setTimeout(() => {
+               if (drag?.kind !== 'press') return;
+               if (!sel.has(id)) select({ kind: 'item', id });
+               const p = toWorld(drag.sx, drag.sy), r = rectOf(id);
+               drag = { kind: 'move', id, ox: p.x - r.x, oy: p.y - r.y, sx: -1e4, sy: -1e4, started: false, el: itemEl, group: [], x0: null, y0: null, field: null };
+               itemEl.classList.add('lifted'); navigator.vibrate?.(15);
+             }, 300) };
+    $('#viewport').setPointerCapture(e.pointerId);
+    return;
+  }
   if (e.shiftKey || e.metaKey || e.ctrlKey) { select({ kind: 'item', id }, true); return; }
   if (!sel.has(id)) select({ kind: 'item', id });
   if (e.target.classList.contains('resize')) {
@@ -661,6 +684,10 @@ $('#viewport').addEventListener('pointermove', e => {
   if (drag.kind === 'pinch' && pointers.size === 2) {
     const [a, b] = [...pointers.values()];
     zoomAt((drag.z * pinchDist() / drag.d) / view.z, (a.x + b.x) / 2, (a.y + b.y) / 2); return;
+  }
+  if (drag.kind === 'press') {
+    if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 8) return;
+    clearTimeout(drag.t); drag = { kind: 'pan', sx: drag.sx, sy: drag.sy, vx: drag.vx, vy: drag.vy };
   }
   if (drag.kind === 'pan') {
     view.x = drag.vx + e.clientX - drag.sx; view.y = drag.vy + e.clientY - drag.sy; applyView(); return;
@@ -726,6 +753,16 @@ function endDrag(e) {
   if (!drag) return;
   if (drag.started || drag.kind === 'marquee' || drag.kind === 'resize') { justDragged = true; setTimeout(() => justDragged = false, 50); }
   if (drag.kind === 'pinch') { if (pointers.size < 2) drag = null; return; }
+  document.querySelectorAll('.lifted').forEach(x => x.classList.remove('lifted'));
+  if (drag.kind === 'press') {                 // toque simples num cartão
+    clearTimeout(drag.t);
+    const it = state.items[drag.id];
+    if (it?.type === 'board' && !e.target.closest?.('.title[contenteditable="true"]')) { drag = null; return openBoard(it.ref); }
+    if (!sel.has(drag.id)) select({ kind: 'item', id: drag.id });
+    if (drag.field) enterEdit(drag.field, e.clientX, e.clientY);
+    justDragged = true; setTimeout(() => justDragged = false, 400);   // evitar o "click" que o browser envia a seguir
+    drag = null; return;
+  }
   if (drag.kind === 'marquee') { $('#marquee').style.display = 'none'; drag = null; return; }
   if (drag.kind === 'move' && !drag.started && drag.field && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
     enterEdit(drag.field, e.clientX, e.clientY);
@@ -977,9 +1014,21 @@ function placeFmt() {
   if (!a?.classList?.contains('rt')) return fmt.classList.remove('show');
   const r = a.closest('.item').getBoundingClientRect();
   fmt.classList.add('show');
-  fmt.style.left = Math.max(80, r.left) + 'px'; fmt.style.top = Math.max(56, r.top - 44) + 'px';
+  if (innerWidth < 700) { fmt.style.left = '8px'; fmt.style.top = '98px'; }
+  else { fmt.style.left = Math.max(80, r.left) + 'px'; fmt.style.top = Math.max(56, r.top - 44) + 'px'; }
 }
 document.addEventListener('focusin', placeFmt);
+// telemóvel: ao escrever, puxar o cartão para cima para não ficar escondido pelo teclado
+document.addEventListener('focusin', e => {
+  if (innerWidth >= 700 || !e.target.isContentEditable) return;
+  const item = e.target.closest('.item'); if (!item || !current) return;
+  setTimeout(() => {
+    const r = e.target.getBoundingClientRect(), vh = window.visualViewport?.height || innerHeight;
+    if (r.top < 140 || r.top > vh * 0.45) { view.y += 140 - r.top; applyView(); }
+    const ir = item.getBoundingClientRect();
+    if (ir.left < 0 || ir.right > innerWidth) { view.x += Math.max(8 - ir.left, Math.min(0, innerWidth - 8 - ir.right)); applyView(); }
+  }, 250);
+});
 document.addEventListener('focusout', () => setTimeout(placeFmt, 0));
 fmt.addEventListener('pointerdown', e => e.preventDefault());   // não tirar o foco do texto
 fmt.addEventListener('click', e => {
@@ -1058,6 +1107,7 @@ function newTrip() {
 }
 $('#btn-new-trip').onclick = newTrip;
 $('#trip-chip').onclick = openTripDates;
+$('#guide-btn').onclick = () => window.WanderGuide?.open();
 $('#trip-save').onclick = e => {
   e.preventDefault(); const b = state.boards[current]; const dlg = $('#trip-dlg');
   b.tripStart = dlg.querySelector('#trip-start').value || undefined;
@@ -1083,6 +1133,7 @@ $('#menu').addEventListener('click', async e => {
   if (act === 'import') $('#file-backup').click();
   if (act === 'trip') newTrip();
   if (act === 'dates' && current) openTripDates();
+  if (act === 'guide' && current) window.WanderGuide?.open();
   if (act === 'rename' && current) {
     const b = state.boards[current], t = prompt('Nome do quadro:', b.title);
     if (t) { b.title = t; touch(); render(); }
@@ -1133,6 +1184,6 @@ window.Caderno = {
   get state() { return state; }, set state(s) { state = s; },
   touch, render: () => current ? render() : renderHome(), openBoard, showHome, uid, addItem,
   setStatus, resetSnapshot, stamp, putImage, getImage, dbGet, dbSet, dbKeys, imgCache,
-  get current() { return current; }, readImage, undo, redo,
+  get current() { return current; }, readImage, undo, redo, focusItem, centerSpot,
   resetUndo() { undoStack.length = redoStack.length = 0; lastJSON = undoJSON(); }
 };

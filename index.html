@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=1796510490">
+<link rel="stylesheet" href="style.css?v=1796511538">
 </head>
 <body>
 <header id="topbar">
@@ -39,7 +39,7 @@
   <button data-add="file" data-ic="file">Ficheiro</button>
 </aside>
 
-<div id="board-title"><h1 contenteditable="true" spellcheck="false"></h1><button id="trip-chip" hidden></button></div>
+<div id="board-title"><h1 contenteditable="true" spellcheck="false"></h1><button id="trip-chip" hidden></button><button id="guide-btn" hidden title="Guia de viagem: uma página por dia">Guia por dia</button></div>
 
 <main id="viewport">
   <div id="world">
@@ -73,6 +73,7 @@
 <div id="menu" class="popover" hidden>
   <button data-act="trip">Nova viagem a partir do modelo…</button>
   <button data-act="dates">Datas desta viagem…</button>
+  <button data-act="guide">Guia de viagem por dia</button>
   <button data-act="sync">Sincronização com o Google Drive…</button>
   <button data-act="export">Descarregar cópia de segurança (JSON)</button>
   <button data-act="import">Restaurar cópia de segurança…</button>
@@ -110,9 +111,11 @@
   <p class="muted">Aparece a contagem decrescente no quadro e na página inicial.</p>
   <div class="row"><button id="trip-cancel">Cancelar</button><button id="trip-save" class="primary">Guardar</button></div>
 </form></dialog>
-<script src="config.js?v=1796510490"></script>
-<script src="app.js?v=1796510490"></script>
-<script src="sync.js?v=1796510490"></script>
-<script src="importer.js?v=1796510490"></script>
+<section id="guide" hidden></section>
+<script src="config.js?v=1796511538"></script>
+<script src="app.js?v=1796511538"></script>
+<script src="sync.js?v=1796511538"></script>
+<script src="guide.js?v=1796511538"></script>
+<script src="importer.js?v=1796511538"></script>
 </body>
 </html>

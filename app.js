@@ -1,9 +1,9 @@
-/* Caderno de Viagem — quadros visuais offline-first.
+/* Wanderboard — quadros visuais offline-first.
    Dados: um único documento guardado no IndexedDB (e, mais tarde, sincronizado com o Google Drive). */
 'use strict';
 
 /* ---------- armazenamento ---------- */
-const DB_NAME = 'caderno-viagem', STORE = 'kv';
+const DB_NAME = 'wanderboard', STORE = 'kv';
 function idb() {
   return new Promise((res, rej) => {
     const r = indexedDB.open(DB_NAME, 2);
@@ -186,7 +186,7 @@ function render() {
 
 function renderCrumbs() {
   const c = $('#crumbs'); c.innerHTML = '';
-  if (!current) { c.textContent = 'Caderno de Viagem'; return; }
+  if (!current) { c.textContent = 'Wanderboard'; return; }
   const chain = []; let b = state.boards[current];
   while (b) { chain.unshift(b); b = b.parentId && state.boards[b.parentId]; }
   chain.forEach((bd, i) => {
@@ -609,7 +609,7 @@ $('#menu').addEventListener('click', async e => {
     for (const it of Object.values(state.items)) if (it.img) images[it.img] = await getImage(it.img);
     const blob = new Blob([JSON.stringify({ ...state, images })], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-    a.download = `caderno-viagem-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+    a.download = `wanderboard-${new Date().toISOString().slice(0, 10)}.json`; a.click();
   }
   if (act === 'import') $('#file-backup').click();
   if (act === 'rename' && current) {

@@ -1,4 +1,4 @@
-# Caderno de Viagem
+# Wanderboard
 
 Quadros visuais para planear viagens: notas, listas de tarefas, links, imagens, colunas, setas e sub-quadros.
 Funciona offline (PWA) e sincroniza com o Google Drive da própria utilizadora.

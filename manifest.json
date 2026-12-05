@@ -1,6 +1,6 @@
 {
-  "name": "Caderno de Viagem",
-  "short_name": "Viagens",
+  "name": "Wanderboard",
+  "short_name": "Wanderboard",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#efe9df",

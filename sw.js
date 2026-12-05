@@ -1,5 +1,5 @@
 // Service worker: guarda a app em cache para funcionar offline.
-const CACHE = 'caderno-v1';
+const CACHE = 'wanderboard-v1';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.json', 'icon.svg', 'config.js', 'sync.js'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(

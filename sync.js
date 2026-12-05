@@ -1,5 +1,5 @@
 /* Sincronização com o Google Drive da própria utilizadora.
-   Guarda tudo numa pasta "Caderno de Viagem" no Drive: caderno-viagem.json + imagens/.
+   Guarda tudo numa pasta "Wanderboard" no Drive: wanderboard.json + imagens/.
    Usa só a permissão drive.file (a app vê apenas os ficheiros que ela própria criou). */
 'use strict';
 (function () {
@@ -7,7 +7,7 @@
   const SCOPE = 'https://www.googleapis.com/auth/drive.file';
   const API = 'https://www.googleapis.com/drive/v3';
   const UP = 'https://www.googleapis.com/upload/drive/v3';
-  const LS = k => 'caderno.' + k;
+  const LS = k => 'wanderboard.' + k;
   let token = null, tokenExp = 0, tokenClient = null, busy = false, again = false;
   let ids = JSON.parse(localStorage.getItem(LS('driveIds')) || '{}');   // folder, imgFolder, data
   let remoteImgs = null;                                                // Set de nomes já no Drive
@@ -70,15 +70,15 @@
       catch (e) { if (e.message === 'auth') throw e; ids = {}; }
     }
     if (!ids.folder) {
-      const f = await findOne(`name='Caderno de Viagem' and mimeType='application/vnd.google-apps.folder'`);
-      ids.folder = f ? f.id : await createFolder('Caderno de Viagem');
+      const f = await findOne(`name='Wanderboard' and mimeType='application/vnd.google-apps.folder'`);
+      ids.folder = f ? f.id : await createFolder('Wanderboard');
     }
     if (!ids.imgFolder) {
       const f = await findOne(`name='imagens' and '${ids.folder}' in parents and mimeType='application/vnd.google-apps.folder'`);
       ids.imgFolder = f ? f.id : await createFolder('imagens', ids.folder);
     }
     if (!ids.data) {
-      const f = await findOne(`name='caderno-viagem.json' and '${ids.folder}' in parents`);
+      const f = await findOne(`name='wanderboard.json' and '${ids.folder}' in parents`);
       if (f) ids.data = f.id;
     }
     saveIds();
@@ -181,7 +181,7 @@
       if (!remote || strip(merged) !== strip(remote)) {
         const blob = new Blob([JSON.stringify(merged)], { type: 'application/json' });
         if (ids.data) await api(`${UP}/files/${ids.data}?uploadType=media`, { method: 'PATCH', body: blob });
-        else { ids.data = await uploadNew('caderno-viagem.json', ids.folder, blob); saveIds(); }
+        else { ids.data = await uploadNew('wanderboard.json', ids.folder, blob); saveIds(); }
       }
       if (changedLocal && !document.activeElement?.isContentEditable) C.render();
       localStorage.setItem(LS('lastSync'), Date.now());

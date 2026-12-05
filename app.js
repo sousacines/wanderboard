@@ -36,6 +36,9 @@ async function putImage(dataUrl) {
 }
 async function getImage(id) {
   if (!imgCache.has(id)) { const v = await dbGet(id, 'img'); if (v) imgCache.set(id, v); }
+  if (!imgCache.has(id) && window.CadernoSync?.fetchImage) {      // ainda não chegou: pedir já ao Drive
+    const v = await window.CadernoSync.fetchImage(id); if (v) return v;
+  }
   return imgCache.get(id);
 }
 async function dbSet(key, val, store = STORE) {

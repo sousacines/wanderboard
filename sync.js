@@ -40,6 +40,25 @@
   }
   const haveToken = () => token && Date.now() < tokenExp;
 
+  /* Alternativa sem janela pop-up: ir à página da Google e voltar (útil na app instalada no telemóvel) */
+  const REDIRECT = location.origin + location.pathname;
+  function redirectLogin() {
+    sessionStorage.setItem(LS('returnHash'), location.hash);
+    const u = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+    u.search = new URLSearchParams({ client_id: clientId(), redirect_uri: REDIRECT, response_type: 'token', scope: SCOPE,
+      include_granted_scopes: 'true', state: 'wb', login_hint: localStorage.getItem(LS('hint')) || '' });
+    location.href = u.href;
+  }
+  (function takeRedirectToken() {
+    if (!/access_token=/.test(location.hash)) return;
+    const h = new URLSearchParams(location.hash.slice(1));
+    token = h.get('access_token'); tokenExp = Date.now() + ((+h.get('expires_in') || 3600) - 60) * 1000;
+    localStorage.setItem(LS('sync'), 'on');
+    const back = sessionStorage.getItem(LS('returnHash')) || '';
+    history.replaceState(null, '', location.pathname + location.search + back);
+    if (back) window.dispatchEvent(new HashChangeEvent('hashchange'));
+  })();
+
   async function api(url, opt = {}) {
     const r = await fetch(url, { ...opt, headers: { Authorization: 'Bearer ' + token, ...(opt.headers || {}) } });
     if (r.status === 401) { token = null; throw new Error('auth'); }
@@ -132,21 +151,49 @@
     } while (page);
     return m;
   }
+  const extOf = t => ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/svg+xml': 'svg', 'application/pdf': 'pdf' })[t] || 'bin';
+  const imageRefs = state => {
+    const s = new Set();
+    for (const i of Object.values(state.items)) { if (i.img) s.add(i.img); if (i.fileId) s.add(i.fileId); }
+    for (const b of Object.values(state.boards)) if (b.cover) s.add(b.cover);
+    return s;
+  };
+  async function pool(list, n, fn) {                       // n pedidos ao mesmo tempo
+    let k = 0; const run = async () => { while (k < list.length) { const x = list[k++]; await fn(x); } };
+    await Promise.all(Array.from({ length: Math.min(n, list.length) }, run));
+  }
+  const inflight = new Map();
+  async function download(id) {
+    if (inflight.has(id)) return inflight.get(id);
+    const p = (async () => {
+      const b = await (await api(`${API}/files/${remoteImgs.get(id)}?alt=media`)).blob();
+      const d = await blobToDataUrl(b); C.imgCache.set(id, d); await C.dbSet(id, d, 'img'); return d;
+    })();
+    inflight.set(id, p); try { return await p; } finally { inflight.delete(id); }
+  }
+  // pedido imediato de uma imagem que está a ser mostrada e ainda não chegou
+  async function fetchImage(id) {
+    if (!haveToken() || !remoteImgs?.has(id)) return null;
+    try { return await download(id); } catch { return null; }
+  }
   async function syncImages(state) { // devolve quantas imagens foram recebidas
     if (!remoteImgs) remoteImgs = await listRemoteImgs();
-    const used = new Set(Object.values(state.items).filter(i => i.img).map(i => i.img));
-    const local = new Set(await C.dbKeys('img')); let got = 0;
-    for (const id of used) {
-      if (local.has(id) && !remoteImgs.has(id)) {           // enviar
-        const d = await C.getImage(id); if (!d) continue;
-        const blob = dataUrlToBlob(d);
-        remoteImgs.set(id, await uploadNew(id + (blob.type === 'image/png' ? '.png' : '.jpg'), ids.imgFolder, blob));
-      } else if (!local.has(id) && remoteImgs.has(id)) {    // receber
-        const b = await (await api(`${API}/files/${remoteImgs.get(id)}?alt=media`)).blob();
-        const d = await blobToDataUrl(b); C.imgCache.set(id, d); await C.dbSet(id, d, 'img');
-        got++;
-      }
-    }
+    const used = imageRefs(state);
+    const local = new Set(await C.dbKeys('img'));
+    const up = [...used].filter(id => local.has(id) && !remoteImgs.has(id));
+    const down = [...used].filter(id => !local.has(id) && remoteImgs.has(id));
+    let done = 0, got = 0, lastRender = Date.now();
+    const total = up.length + down.length;
+    const tick = () => { done++; if (total > 20 && done % 10 === 0) C.setStatus(`A sincronizar imagens ${done}/${total}…`); };
+    await pool(up, 6, async id => {
+      const d = await C.getImage(id); if (!d) return tick();
+      const blob = dataUrlToBlob(d);
+      remoteImgs.set(id, await uploadNew(id + '.' + extOf(blob.type), ids.imgFolder, blob)); tick();
+    });
+    await pool(down, 6, async id => {
+      await download(id); got++; tick();
+      if (Date.now() - lastRender > 4000 && !document.activeElement?.isContentEditable) { lastRender = Date.now(); C.render(); }
+    });
     return got;
   }
 
@@ -177,13 +224,13 @@
         const ae = document.activeElement;
         if (!ae?.isContentEditable) C.render(); else pendingRender = true;
       }
-      if (await syncImages(merged) && !document.activeElement?.isContentEditable) C.render();
       if (!remote || strip(merged) !== strip(remote)) {
         const blob = new Blob([JSON.stringify(merged)], { type: 'application/json' });
         if (ids.data) await api(`${UP}/files/${ids.data}?uploadType=media`, { method: 'PATCH', body: blob });
         else { ids.data = await uploadNew('wanderboard.json', ids.folder, blob); saveIds(); }
       }
       if (changedLocal && !document.activeElement?.isContentEditable) C.render();
+      if (await syncImages(merged) && !document.activeElement?.isContentEditable) C.render();
       localStorage.setItem(LS('lastSync'), Date.now());
       C.setStatus('Sincronizado ' + new Date().toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }));
     } catch (e) {
@@ -230,17 +277,21 @@
     const dlg = document.getElementById('sync-dlg'), v = dlg.querySelector('#cid').value.trim();
     if (!/\.apps\.googleusercontent\.com$/.test(v)) return alert('Esse não parece um ID de cliente OAuth (termina em .apps.googleusercontent.com).');
     localStorage.setItem(LS('clientId'), v);
+    if (matchMedia('(display-mode: standalone)').matches) return redirectLogin();   // app instalada: sem pop-ups
     try {
       await getToken(true);
       localStorage.setItem(LS('sync'), 'on'); dlg.close(); syncNow(true);
-    } catch (err) { alert('Não foi possível ligar ao Google Drive: ' + err.message); }
+    } catch (err) {
+      if (/popup/.test(err.message)) return redirectLogin();
+      alert('Não foi possível ligar ao Google Drive: ' + err.message);
+    }
   };
   document.getElementById('sync-off').onclick = e => {
     e.preventDefault(); localStorage.setItem(LS('sync'), 'off'); token = null;
     document.getElementById('sync-dlg').close(); C.setStatus('Guardado');
   };
   document.getElementById('sync-close').onclick = e => { e.preventDefault(); document.getElementById('sync-dlg').close(); };
-  window.CadernoSync = { open: openSettings, syncNow, merge };
+  window.CadernoSync = { open: openSettings, syncNow, merge, fetchImage, redirectLogin };
 
   if (enabled() && window.parent === window) setTimeout(syncNow, 800);
 })();

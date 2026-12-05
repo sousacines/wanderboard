@@ -403,7 +403,7 @@
     });
     g.querySelector('.g-body').scrollTop = 0;
     fillWeather(day, g.querySelector('.g-wx'));
-    if (navigator.onLine || fx) rates().then(r => { if (G && G.days[G.idx] === day) convertAmounts(g.querySelector('.g-body'), r); });
+    const idxAt = G.idx; if (navigator.onLine || fx) rates().then(r => { if (G && G.idx === idxAt) { try { convertAmounts(g.querySelector('.g-body'), r); } catch (e) { console.warn('fx', e); } } });
     // deslizar para mudar de dia
     let sx = null;
     const body = g.querySelector('.g-body');

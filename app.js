@@ -506,14 +506,41 @@ function tripText(b, short) {
   const rel = days > 1 ? `faltam ${days} dias` : days === 1 ? 'é amanhã!' : days === 0 ? 'é hoje!' : end >= 0 ? 'em viagem ✈︎' : '';
   return short ? rel : range + (rel ? ' · ' + rel : '');
 }
+/* um quadro é "de viagem" se veio do modelo, tem datas ou tem uma tabela de itinerário (DIA/DATA) */
+function isTrip(bid) {
+  const b = state.boards[bid]; if (!b) return false;
+  if (b.kind === 'trip' || b.tripStart) return true;
+  if (b.kind) return false;
+  return !!window.WanderGuide?.findItinerary(bid, true);
+}
 function renderTripChip() {
   const chip = $('#trip-chip'); if (!chip) return;
   const b = current && state.boards[current];
-  chip.hidden = !b; $('#guide-btn').hidden = !b;
-  if (!b) return;
+  const trip = !!b && isTrip(current);
+  chip.hidden = !trip; $('#guide-btn').hidden = !trip;
+  if (!trip) return;
   chip.innerHTML = icon('cal') + '<span></span>';
   chip.querySelector('span').textContent = tripText(b) || 'Datas da viagem';
   chip.classList.toggle('empty', !b.tripStart);
+}
+/* com as datas definidas, o itinerário do modelo ganha uma linha por dia, já com a data */
+function fillItineraryDates(b) {
+  if (!b.tripStart || !b.tripEnd) return;
+  const t = window.WanderGuide?.findItinerary(b.id, true); if (!t) return;
+  const strip = h => String(h || '').replace(/<[^>]*>/g, '').trim();
+  const body = t.rows.slice(1);
+  if (!body.every(r => !strip(r[0]) || /^dia\s*\d+$/i.test(strip(r[0])))) return;   // já tem datas escritas: não mexer
+  const n = Math.round((new Date(b.tripEnd + 'T12:00') - new Date(b.tripStart + 'T12:00')) / 864e5) + 1;
+  if (n < 1 || n > 120) return;
+  const width = t.rows[0].length, rows = [];
+  for (let i = 0; i < n; i++) {
+    const d = new Date(new Date(b.tripStart + 'T12:00').getTime() + i * 864e5);
+    const old = body[i] || Array(width).fill('');
+    rows.push([String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear(), ...old.slice(1)]);
+  }
+  // linhas a mais que já tenham conteúdo ficam no fim
+  body.slice(n).forEach(r => { if (r.slice(1).some(c => strip(c))) rows.push(['', ...r.slice(1)]); });
+  t.rows = [t.rows[0], ...rows]; if (t.hdr) t.hdr = t.rows.map((r, i) => r.map(() => i === 0));
 }
 function openTripDates() {
   const b = state.boards[current]; if (!b) return;
@@ -526,7 +553,7 @@ function openTripDates() {
 /* ---------- modelo de viagem ---------- */
 function tripTemplate(title, place) {
   const id = uid();
-  state.boards[id] = { id, title, parentId: null, color: BOARD_COLORS[topBoards().length % BOARD_COLORS.length], created: Date.now() };
+  state.boards[id] = { id, title, kind: 'trip', parentId: null, color: BOARD_COLORS[topBoards().length % BOARD_COLORS.length], created: Date.now() };
   const prev = current; current = id;
   const col = (x, t) => { const c = addItem('column', x, 0); c.title = t; return c; };
   const into = (colIt, type, extra, fill) => { const it = addItem(type, 0, 0, extra); fill && fill(it); it.columnId = colIt.id; colIt.children.push(it.id); return it; };
@@ -1089,23 +1116,45 @@ $('#btn-zoom-out').onclick = () => zoomAt(1 / 1.2);
 $('#btn-zoom-reset').onclick = () => { view.z = 1; applyView(); drawArrows(); };
 $('#btn-menu').onclick = e => { e.stopPropagation(); $('#menu').hidden = !$('#menu').hidden; };
 document.addEventListener('click', e => { if (!e.target.closest('#menu')) $('#menu').hidden = true; });
-$('#btn-new-board').onclick = () => {
-  const title = prompt('Nome do quadro:', 'Novo quadro'); if (!title) return;
+$('#btn-new-board').onclick = () => newFromTemplate('blank');
+function simpleTemplate(kind, title) {
   const id = uid();
-  state.boards[id] = { id, title, parentId: null, color: BOARD_COLORS[topBoards().length % BOARD_COLORS.length], created: Date.now() };
-  touch(); openBoard(id);
-};
-function newTrip() {
-  const place = prompt('Para onde vais? (ex.: Japão, Roma)'); if (!place) return;
-  const id = tripTemplate(place.trim().toUpperCase(), place.trim());
+  state.boards[id] = { id, title, kind, parentId: null, color: BOARD_COLORS[topBoards().length % BOARD_COLORS.length], created: Date.now() };
+  const prev = current; current = id;
+  const col = (x, t) => { const c = addItem('column', x, 0); c.title = t; return c; };
+  const into = (c, type, fill) => { const it = addItem(type, 0, 0); fill && fill(it); it.columnId = c.id; c.children.push(it.id); return it; };
+  if (kind === 'mood') {
+    addItem('note', 0, 0).html = '<h1>' + title + '</h1><p>A ideia em poucas palavras…</p>';
+    ['Inspiração', 'Cores', 'Tipografia', 'Referências e links'].forEach((t, i) => col(320 + i * 320, t));
+  }
+  if (kind === 'project') {
+    const c0 = col(0, 'Ideias'); into(c0, 'note', it => it.html = '<p>Escreve ou cola aqui as ideias…</p>');
+    const c1 = col(320, 'A fazer'); into(c1, 'todo', it => { it.title = 'Próximos passos'; it.tasks = [{ id: uid(), text: '', done: false }]; });
+    col(640, 'Em curso'); col(960, 'Feito');
+  }
+  current = prev; touch(); return id;
+}
+function newFromTemplate(kind) {
+  const ask = { trip: 'Para onde vais? (ex.: Japão, Roma)', mood: 'Nome do moodboard:', project: 'Nome do projeto:', blank: 'Nome do quadro:' }[kind];
+  const name = prompt(ask, kind === 'blank' ? 'Novo quadro' : ''); if (!name?.trim()) return;
+  let id;
+  if (kind === 'trip') id = tripTemplate(name.trim().toUpperCase(), name.trim());
+  else if (kind === 'blank') { id = uid(); state.boards[id] = { id, title: name.trim(), parentId: null, color: BOARD_COLORS[topBoards().length % BOARD_COLORS.length], created: Date.now() }; }
+  else id = simpleTemplate(kind, name.trim());
   if (current && current !== id) {             // dentro de um quadro: fica também como sub-quadro aqui
     state.boards[id].parentId = current;
     const p = centerSpot(); const it = addItem('board', p.x, p.y, {});
     delete state.boards[it.ref]; it.ref = id;
   }
-  touch(); openBoard(id); openTripDates();
+  touch(); openBoard(id); if (kind === 'trip') openTripDates();
 }
-$('#btn-new-trip').onclick = newTrip;
+function openTemplates() { $('#tpl-dlg').showModal(); }
+$('#tpl-dlg').addEventListener('click', e => {
+  const k = e.target.closest('[data-tpl]')?.dataset.tpl;
+  if (k) { $('#tpl-dlg').close(); newFromTemplate(k); }
+  if (e.target.id === 'tpl-cancel' || e.target === $('#tpl-dlg')) { e.preventDefault(); $('#tpl-dlg').close(); }
+});
+$('#btn-new-trip').onclick = openTemplates;
 $('#trip-chip').onclick = openTripDates;
 $('#guide-btn').onclick = () => window.WanderGuide?.open();
 $('#trip-save').onclick = e => {
@@ -1113,7 +1162,8 @@ $('#trip-save').onclick = e => {
   b.tripStart = dlg.querySelector('#trip-start').value || undefined;
   b.tripEnd = dlg.querySelector('#trip-end').value || undefined;
   if (b.tripStart && b.tripEnd && b.tripEnd < b.tripStart) [b.tripStart, b.tripEnd] = [b.tripEnd, b.tripStart];
-  touch(); dlg.close(); renderTripChip();
+  fillItineraryDates(b);
+  touch(); dlg.close(); render();
 };
 $('#trip-cancel').onclick = e => { e.preventDefault(); $('#trip-dlg').close(); };
 $('#menu').addEventListener('click', async e => {
@@ -1131,7 +1181,7 @@ $('#menu').addEventListener('click', async e => {
     a.download = `wanderboard-${new Date().toISOString().slice(0, 10)}.json`; a.click();
   }
   if (act === 'import') $('#file-backup').click();
-  if (act === 'trip') newTrip();
+  if (act === 'trip') openTemplates();
   if (act === 'dates' && current) openTripDates();
   if (act === 'guide' && current) window.WanderGuide?.open();
   if (act === 'rename' && current) {

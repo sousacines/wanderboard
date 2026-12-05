@@ -19,9 +19,9 @@
     for (let i = 0; i < out.length; i++) all.forEach(b => { if (b.parentId === out[i] && !out.includes(b.id)) out.push(b.id); });
     return out;
   }
-  function findItinerary(bid) {
+  function findItinerary(bid, onlyHere) {
     // primeiro neste quadro, depois nos sub-quadros; a tabela com mais linhas ganha
-    for (const ids of [[bid], boardsUnder(bid)]) {
+    for (const ids of onlyHere ? [[bid]] : [[bid], boardsUnder(bid)]) {
       const set = new Set(ids);
       const ts = Object.values(C.state.items).filter(i => i.type === 'table' && set.has(i.boardId) && i.rows?.length > 1 && i.rows[0].some(isDayHeader));
       if (ts.length) return ts.sort((a, b) => b.rows.length - a.rows.length)[0];
@@ -247,3 +247,4 @@ section h3{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#8
   });
   window.WanderGuide = { open, close, buildDays, findItinerary };
 })();
+if (window.Caderno?.current) window.Caderno.render();

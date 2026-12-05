@@ -8,14 +8,14 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=1796513503">
+<link rel="stylesheet" href="style.css?v=1796514626">
 </head>
 <body>
 <header id="topbar">
   <button id="logo" title="Os meus quadros"></button>
   <nav id="crumbs"></nav>
   <div class="spacer"></div>
-  <span id="status" title="Estado de gravação">Guardado</span>
+  <button id="status" class="ok" title="Estado de gravação">Guardado</button>
   <button id="btn-undo" class="ghost" title="Desfazer (Ctrl+Z)" data-ic="undo"></button>
   <button id="btn-redo" class="ghost" title="Refazer (Ctrl+Shift+Z)" data-ic="redo"></button>
   <button id="btn-search" class="ghost" title="Pesquisar (Ctrl+K)" data-ic="search"></button>
@@ -30,17 +30,18 @@
   <button data-add="link" data-ic="link">Link</button>
   <button data-add="todo" data-ic="todo">Tarefas</button>
   <button data-add="board" data-ic="board">Quadro</button>
-  <button data-add="column" data-ic="column">Coluna</button>
-  <button data-add="table" data-ic="table">Tabela</button>
-  <button data-add="map" data-ic="map">Mapa</button>
-  <button data-tool="arrow" data-ic="arrow" title="Seta: clica num cartão e depois noutro">Seta</button>
+  <button data-add="column" data-ic="column" class="xtra">Coluna</button>
+  <button data-add="table" data-ic="table" class="xtra">Tabela</button>
+  <button data-add="map" data-ic="map" class="xtra">Mapa</button>
+  <button data-tool="arrow" data-ic="arrow" class="xtra" title="Seta: clica num cartão e depois noutro">Seta</button>
   <div class="sepbar"></div>
   <button data-add="image" data-ic="image">Imagem</button>
-  <button data-add="file" data-ic="file">Ficheiro</button>
-  <button id="tb-paste" data-ic="paste" title="Colar o que copiaste noutra app">Colar</button>
+  <button data-add="file" data-ic="file" class="xtra">Ficheiro</button>
+  <button id="tb-paste" data-ic="paste" class="xtra" title="Colar o que copiaste noutra app">Colar</button>
+  <button id="tb-more" data-ic="more">Mais</button>
 </aside>
 
-<div id="board-title"><h1 contenteditable="true" spellcheck="false"></h1><button id="trip-chip" hidden></button><button id="guide-btn" hidden title="Guia de viagem: uma página por dia">Guia por dia</button><button id="map-btn" hidden title="Todos os locais deste quadro num mapa">Mapa</button></div>
+<div id="board-title"><h1 contenteditable="true" spellcheck="false"></h1><div id="trips" hidden></div><button id="trip-chip" hidden></button><button id="guide-btn" hidden title="Guia de viagem: uma página por dia">Guia<span class="long"> por dia</span></button><button id="map-btn" hidden title="Todos os locais deste quadro num mapa">Mapa</button></div>
 
 <main id="viewport">
   <div id="world">
@@ -65,7 +66,6 @@
 
 <section id="home" hidden>
   <div class="home-inner">
-    <div id="trips"></div>
     <h1>Os meus quadros</h1>
     <div id="board-list"></div>
     <div class="home-actions"><button id="btn-new-trip" class="primary">+ Novo quadro</button><button id="btn-paste-home">Colar o que copiei</button></div><button id="btn-new-board" hidden></button>
@@ -73,13 +73,18 @@
 </section>
 
 <div id="menu" class="popover" hidden>
-  <button data-act="paste">Colar o que copiei (imagem, link ou texto)</button>
-  <button data-act="trip">Novo quadro a partir de um modelo…</button>
-  <button data-act="dates">Datas da viagem (torna este quadro uma viagem)…</button>
+  <div class="mh">Este quadro</div>
+  <button data-act="rename">Mudar o nome</button>
+  <button data-act="dates">Datas da viagem…</button>
+  <button data-act="guide">Guia por dia</button>
   <button data-act="map">Mapa com todos os locais</button>
-  <button data-act="guide">Guia por dia (criar ou abrir)…</button>
-  <button data-act="sync">Sincronização com o Google Drive…</button>
-  <button data-act="export">Descarregar cópia de segurança (JSON)</button>
+  <button data-act="duplicate">Duplicar quadro</button>
+  <div class="mh">Adicionar</div>
+  <button data-act="trip">Novo quadro a partir de um modelo…</button>
+  <button data-act="paste">Colar o que copiei</button>
+  <div class="mh">Dados</div>
+  <button data-act="sync">Google Drive (sincronização)…</button>
+  <button data-act="export">Descarregar cópia de segurança</button>
   <button data-act="import">Restaurar cópia de segurança…</button>
   <button data-act="delete-board" class="danger">Apagar este quadro</button>
 </div>
@@ -117,6 +122,7 @@
 </form></dialog>
 <dialog id="tpl-dlg"><form>
   <h2>Novo quadro</h2>
+  <p class="muted">Escolhe um ponto de partida. Fica dentro do quadro onde estás.</p>
   <div class="tpl-grid">
     <button type="button" data-tpl="blank"><b>Em branco</b><small>Um quadro vazio para o que quiseres</small></button>
     <button type="button" data-tpl="trip"><b>Viagem</b><small>Documentos, mala, alojamento, transportes, itinerário com datas, orçamento e guia por dia</small></button>
@@ -127,14 +133,14 @@
 </form></dialog>
 <section id="guide" hidden></section>
 <section id="bmap" hidden></section>
-<script src="config.js?v=1796513503"></script>
-<script src="app.js?v=1796513503"></script>
-<script src="sync.js?v=1796513503"></script>
+<script src="config.js?v=1796514626"></script>
+<script src="app.js?v=1796514626"></script>
+<script src="sync.js?v=1796514626"></script>
 <link rel="stylesheet" href="lib/leaflet.css">
 <script src="lib/leaflet.js"></script>
-<script src="boardmap.js?v=1796513503"></script>
-<script src="booking.js?v=1796513503"></script>
-<script src="guide.js?v=1796513503"></script>
-<script src="importer.js?v=1796513503"></script>
+<script src="boardmap.js?v=1796514626"></script>
+<script src="booking.js?v=1796514626"></script>
+<script src="guide.js?v=1796514626"></script>
+<script src="importer.js?v=1796514626"></script>
 </body>
 </html>

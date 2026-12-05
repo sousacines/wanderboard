@@ -95,7 +95,7 @@ function emptyState() {
   const id = uid();
   return {
     version: 1, updatedAt: Date.now(),
-    boards: { [id]: { id, title: 'A minha primeira viagem', parentId: null, color: BOARD_COLORS[0], created: Date.now() } },
+    boards: { home: { id: 'home', title: 'Início', kind: 'home', parentId: null, color: '#3b3f45', created: 0 } },
     items: {}, arrows: {}
   };
 }
@@ -136,12 +136,55 @@ function stamp() {
 }
 function resetSnapshot() { snap = snapshot(); }
 const $ = s => document.querySelector(s);
-function setStatus(t) { $('#status').textContent = t; }
+function setStatus(t) {
+  const s = $('#status'); if (!s) return;
+  const need = /Toca para sincronizar/.test(t);
+  s.textContent = need ? 'Sincronizar' : t;
+  s.className = need ? 'need' : /Erro/.test(t) ? 'err' : /A sincronizar|A guardar/.test(t) ? 'busy' : /Offline/.test(t) ? 'off' : 'ok';
+  s.title = need ? 'A ligação ao Google Drive expirou: toca para voltar a sincronizar' : t;
+}
 
 /* ---------- modelo ---------- */
 function itemsOf(boardId) { return Object.values(state.items).filter(i => i.boardId === boardId); }
 function childBoards(boardId) { return Object.values(state.boards).filter(b => b.parentId === boardId); }
 function topBoards() { return Object.values(state.boards).filter(b => !b.parentId); }
+/* o quadro inicial ("Início"): tudo vive dentro dele, como no resto da app */
+const LEGACY_HOME = 'mn1P7dTE1Dn2KKlq';
+function homeId() {
+  const homes = Object.values(state.boards).filter(b => b.kind === 'home');
+  if (homes.length) return homes.sort((a, b) => itemsOf(b.id).length - itemsOf(a.id).length)[0].id;
+  const lg = state.boards[LEGACY_HOME] && !state.boards[LEGACY_HOME].parentId ? state.boards[LEGACY_HOME] : null;
+  if (lg) { lg.kind = 'home'; lg.title = 'Início'; return lg.id; }
+  state.boards.home = { id: 'home', title: 'Início', kind: 'home', parentId: null, color: '#3b3f45', created: 0 };
+  return 'home';
+}
+// põe dentro do Início os quadros soltos (sem quadro-pai), cada um com o seu cartão
+function ensureHome() {
+  let changed = false;
+  const lg = state.boards[LEGACY_HOME];
+  if (lg && !lg.parentId && lg.kind !== 'home') { lg.kind = 'home'; lg.title = 'Início'; changed = true; }   // conteúdo vindo do Milanote passa a ser o Início
+  const hid = homeId();
+  for (const it of Object.values(state.items)) if (it.type === 'board' && state.boards[it.ref]?.kind === 'home') { delete state.items[it.id]; changed = true; }
+  const homes = Object.values(state.boards).filter(b => b.kind === 'home' && b.id !== hid);
+  for (const h of homes) {                       // dois "Início" (ex.: aparelho novo antes de sincronizar)
+    for (const it of itemsOf(h.id)) { it.boardId = hid; it.y += 2000; }
+    for (const b of childBoards(h.id)) b.parentId = hid;
+    delete state.boards[h.id]; changed = true;
+  }
+  const its = itemsOf(hid);
+  const loose = topBoards().filter(b => b.id !== hid).sort((a, b) => (a.created || 0) - (b.created || 0));
+  let maxY = its.length ? Math.max(...its.map(i => i.y + 120)) : 0, k = 0;
+  for (const b of loose) {
+    if (b.title === 'A minha primeira viagem' && !itemsOf(b.id).length && !childBoards(b.id).length) { delete state.boards[b.id]; changed = true; continue; }
+    b.parentId = hid; changed = true;
+    if (!its.some(i => i.type === 'board' && i.ref === b.id)) {
+      const id = 'hc' + b.id;
+      state.items[id] = { id, boardId: hid, type: 'board', ref: b.id, x: (k % 8) * 130, y: maxY + 60 + Math.floor(k / 8) * 150, w: 90, color: COLORS[0] };
+      k++;
+    }
+  }
+  return changed;
+}
 
 function addItem(type, x, y, extra = {}) {
   const it = { id: uid(), boardId: current, type, x: Math.round(x), y: Math.round(y), w: 240, color: COLORS[0], ...extra };
@@ -197,13 +240,11 @@ function openBoard(id) {
     else view.z = z;
   }
   $('#home').hidden = true; $('#board-title').hidden = false;
-  location.hash = id;
+  location.hash = state.boards[id]?.kind === 'home' ? '' : id;
+  pushRecent(id);
   render();
 }
-function showHome() {
-  current = null; $('#board-title').hidden = true; $('#home').hidden = false; location.hash = '';
-  renderHome(); renderCrumbs();
-}
+function showHome() { openBoard(homeId()); }
 function applyView() {
   $('#world').style.transform = `translate(${view.x}px,${view.y}px) scale(${view.z})`;
   $('#btn-zoom-reset').textContent = Math.round(view.z * 100) + '%';
@@ -226,7 +267,9 @@ function zoomAt(f, cx, cy) {
 
 /* ---------- render ---------- */
 function render() {
-  renderCrumbs(); applyView();
+  if (ensureHome()) touch();
+  if (!current || !state.boards[current]) { current = homeId(); }
+  renderCrumbs(); applyView(); renderTrips();
   const host = $('#items'); host.innerHTML = '';
   const its = itemsOf(current);
   its.filter(i => !i.columnId).sort((a, b) => (a.type === 'column' ? -1 : 0) - (b.type === 'column' ? -1 : 0))
@@ -246,6 +289,9 @@ function renderCrumbs() {
   if (!current) { c.textContent = 'Wanderboard'; return; }
   const chain = []; let b = state.boards[current];
   while (b) { chain.unshift(b); b = b.parentId && state.boards[b.parentId]; }
+  document.body.classList.toggle('at-home', chain.length === 1);
+  const up = chain[chain.length - 2];
+  if (up) { const a = document.createElement('a'); a.className = 'back'; a.textContent = '‹ ' + (up.title || 'Voltar'); a.onclick = () => openBoard(up.id); c.appendChild(a); }
   chain.forEach((bd, i) => {
     if (i) { const s = document.createElement('span'); s.className = 'sep'; s.textContent = '›'; c.appendChild(s); }
     const a = document.createElement('a'); a.textContent = bd.title || 'Sem título';
@@ -256,13 +302,15 @@ function renderCrumbs() {
 /* página inicial: viagens a decorrer ou próximas, com acesso direto ao guia (também offline) */
 function renderTrips() {
   const box = $('#trips'); if (!box) return;
-  box.innerHTML = '';
+  box.innerHTML = ''; box.hidden = true;
+  if (!current || state.boards[current]?.kind !== 'home') return;
   const W = window.WanderGuide; if (!W) return;
   const today = new Date(); today.setHours(12, 0, 0, 0);
   const trips = Object.values(state.boards).map(b => ({ b, r: W.tripRange(b.id) }))
     .filter(x => x.r && x.r.end >= today).sort((x, y) => x.r.start - y.r.start).slice(0, 6);
   if (!trips.length) return;
-  box.innerHTML = '<h2>As tuas viagens</h2><div class="trip-row"></div>';
+  box.hidden = false;
+  box.innerHTML = '<div class="trip-row"></div>';
   const row = box.querySelector('.trip-row');
   trips.forEach(({ b, r }) => {
     const days = Math.round((r.start - today) / 864e5), dayN = Math.round((today - r.start) / 864e5) + 1;
@@ -525,8 +573,9 @@ const fmtNum = v => v.toLocaleString('pt-PT', { minimumFractionDigits: v % 1 ? 2
 /* ---------- datas da viagem ---------- */
 const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 function tripText(b, short) {
-  if (!b?.tripStart) return '';
-  const d0 = new Date(b.tripStart + 'T12:00'), d1 = b.tripEnd ? new Date(b.tripEnd + 'T12:00') : null;
+  let d0, d1 = null;
+  if (b?.tripStart) { d0 = new Date(b.tripStart + 'T12:00'); d1 = b.tripEnd ? new Date(b.tripEnd + 'T12:00') : null; }
+  else { const r = b && window.WanderGuide?.tripRange(b.id); if (!r) return ''; d0 = r.start; d1 = r.end; }
   const f = d => d.getDate() + ' ' + MES[d.getMonth()];
   const range = f(d0) + (d1 ? ' – ' + f(d1) : '') + ' ' + (d1 || d0).getFullYear();
   const today = new Date(); today.setHours(12, 0, 0, 0);
@@ -549,8 +598,9 @@ function renderTripChip() {
   $('#map-btn').hidden = !(trip || itemsOf(current).some(i => i.type === 'map'));
   if (!trip) return;
   chip.innerHTML = icon('cal') + '<span></span>';
-  chip.querySelector('span').textContent = tripText(b) || 'Datas da viagem';
-  chip.classList.toggle('empty', !b.tripStart);
+  const tt = innerWidth < 640 ? (tripText(b, true) || tripText(b).replace(/ \d{4}.*/, '')) : tripText(b);
+  chip.querySelector('span').textContent = tt || 'Definir datas';
+  chip.classList.toggle('empty', !tt);
 }
 /* com as datas definidas, o itinerário do modelo ganha uma linha por dia, já com a data */
 function fillItineraryDates(b) {
@@ -965,6 +1015,7 @@ document.querySelectorAll('#toolbar [data-add]').forEach(b => b.onclick = async 
   if (!current || b.dataset.skipClick) return;
   const type = b.dataset.add, p = centerSpot();
   if (type === 'image') return $('#file-image').click();
+  if (type === 'board') return openTemplates();
   if (type === 'file') return $('#file-any').click();
   if (type === 'link') {
     const url = prompt('Cola o endereço (URL):'); if (!url) return;
@@ -1169,13 +1220,31 @@ function itemText(i) {
   return [i.title, i.place, plain(i.html), i.note, i.caption, i.url, i.name, ...(i.tasks || []).map(t => t.text), ...(i.rows || []).flat().map(plain),
     i.type === 'board' ? state.boards[i.ref]?.title : ''].filter(Boolean).join(' ');
 }
-function openSearch() { sq.value = ''; sres.innerHTML = ''; sdlg.showModal(); sq.focus(); }
+function pushRecent(id) {
+  if (state.boards[id]?.kind === 'home') return;
+  let r = []; try { r = JSON.parse(localStorage.getItem('wanderboard.recent')) || []; } catch {}
+  r = [id, ...r.filter(x => x !== id)].slice(0, 12); localStorage.setItem('wanderboard.recent', JSON.stringify(r));
+}
+function boardPath(id) {
+  const out = []; let b = state.boards[id]?.parentId && state.boards[state.boards[id].parentId];
+  while (b && b.kind !== 'home') { out.unshift(b.title); b = b.parentId && state.boards[b.parentId]; }
+  return out.join(' › ');
+}
+function showRecent() {
+  let r = []; try { r = JSON.parse(localStorage.getItem('wanderboard.recent')) || []; } catch {}
+  r = r.filter(id => state.boards[id] && id !== current).slice(0, 8);
+  sres.innerHTML = r.length ? '<div class="sh">Abertos recentemente</div>' : '<div class="none">Escreve para procurar em todos os quadros, notas e tabelas.</div>';
+  r.forEach(id => { const b = document.createElement('button'); b.innerHTML = '<span></span><small></small>';
+    b.firstChild.textContent = state.boards[id].title; b.lastChild.textContent = boardPath(id) || 'Início';
+    b.onclick = () => { sdlg.close(); openBoard(id); }; sres.appendChild(b); });
+}
+function openSearch() { sq.value = ''; showRecent(); sdlg.showModal(); sq.focus(); }
 $('#btn-search').onclick = openSearch;
 sq.addEventListener('input', () => {
   const q = norm(sq.value.trim()); sres.innerHTML = '';
-  if (q.length < 2) return;
+  if (q.length < 2) return showRecent();
   const hits = [];
-  for (const b of Object.values(state.boards)) if (norm(b.title || '').includes(q)) hits.push({ board: b.id, label: b.title, where: 'Quadro' });
+  for (const b of Object.values(state.boards)) if (norm(b.title || '').includes(q)) hits.push({ board: b.id, label: b.title, where: 'Quadro · ' + (boardPath(b.id) || 'Início') });
   for (const i of Object.values(state.items)) {
     if (hits.length > 60) break;
     const t = itemText(i); const k = norm(t).indexOf(q); if (k < 0 || i.type === 'board') continue;
@@ -1205,7 +1274,11 @@ document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.ke
 $('#btn-zoom-in').onclick = () => zoomAt(1.2);
 $('#btn-zoom-out').onclick = () => zoomAt(1 / 1.2);
 $('#btn-zoom-reset').onclick = () => { view.z = 1; applyView(); drawArrows(); };
-$('#btn-menu').onclick = e => { e.stopPropagation(); $('#menu').hidden = !$('#menu').hidden; };
+$('#btn-menu').onclick = e => {
+  e.stopPropagation(); const m = $('#menu'), home = state.boards[current]?.kind === 'home';
+  m.querySelectorAll('[data-act=rename],[data-act=dates],[data-act=guide],[data-act=duplicate],[data-act=delete-board],.mh:first-child').forEach(x => x.hidden = home);
+  m.hidden = !m.hidden;
+};
 document.addEventListener('click', e => { if (!e.target.closest('#menu')) $('#menu').hidden = true; });
 $('#btn-new-board').onclick = () => newFromTemplate('blank');
 function simpleTemplate(kind, title) {
@@ -1237,7 +1310,42 @@ function newFromTemplate(kind) {
     const p = centerSpot(); const it = addItem('board', p.x, p.y, {});
     delete state.boards[it.ref]; it.ref = id;
   }
-  touch(); openBoard(id); if (kind === 'trip') openTripDates();
+  touch();
+  if (kind === 'blank' && state.boards[id].parentId === current) { render(); return; }
+  openBoard(id); if (kind === 'trip') openTripDates();
+}
+/* duplicar um quadro (com sub-quadros), para reaproveitar a estrutura de uma viagem ou moodboard */
+function duplicateBoard(bid) {
+  const src = state.boards[bid]; if (!src || src.kind === 'home') return;
+  const map = new Map();
+  const copyBoard = (id, parentId) => {
+    const b = state.boards[id], nid = uid(); map.set(id, nid);
+    state.boards[nid] = { ...b, id: nid, parentId, created: Date.now(), u: undefined, kind: b.kind === 'inbox' ? undefined : b.kind };
+    childBoards(id).forEach(c => copyBoard(c.id, nid));
+  };
+  copyBoard(bid, src.parentId);
+  state.boards[map.get(bid)].title = src.title + ' (cópia)';
+  const imap = new Map();
+  for (const it of Object.values(state.items)) if (map.has(it.boardId)) imap.set(it.id, uid());
+  for (const [oid, nid] of imap) {
+    const it = JSON.parse(JSON.stringify(state.items[oid]));
+    it.id = nid; it.boardId = map.get(it.boardId); delete it.u;
+    if (it.columnId) it.columnId = imap.get(it.columnId) || null;
+    if (it.children) it.children = it.children.map(c => imap.get(c)).filter(Boolean);
+    if (it.type === 'board' && map.has(it.ref)) it.ref = map.get(it.ref);
+    state.items[nid] = it;
+  }
+  for (const a of Object.values(state.arrows)) if (imap.has(a.from) && imap.has(a.to)) {
+    const id = uid(); state.arrows[id] = { ...a, id, from: imap.get(a.from), to: imap.get(a.to), boardId: map.get(a.boardId), u: undefined };
+  }
+  // cartão no quadro-pai, ao lado do original
+  const card = Object.values(state.items).find(i => i.type === 'board' && i.ref === bid && i.boardId === src.parentId);
+  if (src.parentId) {
+    const nid = uid(), base = card || { x: 0, y: 0, columnId: null };
+    state.items[nid] = { id: nid, boardId: src.parentId, type: 'board', ref: map.get(bid), x: base.x + 120, y: base.y, w: 90, color: COLORS[0] };
+    if (card?.columnId && state.items[card.columnId]) { const col = state.items[card.columnId]; state.items[nid].columnId = col.id; col.children.splice(col.children.indexOf(card.id) + 1, 0, nid); }
+  }
+  touch(); openBoard(map.get(bid)); toast('Quadro duplicado');
 }
 function openTemplates() { $('#tpl-dlg').showModal(); }
 $('#tpl-dlg').addEventListener('click', e => {
@@ -1262,6 +1370,8 @@ $('#menu').addEventListener('click', async e => {
   const act = e.target.dataset.act; if (!act) return;
   $('#menu').hidden = true;
   if (act === 'sync') return window.CadernoSync?.open();
+  if (act === 'home') return showHome();
+  if (act === 'duplicate' && current) return duplicateBoard(current);
   if (act === 'export') {
     const images = {};
     const refs = new Set();
@@ -1284,12 +1394,13 @@ $('#menu').addEventListener('click', async e => {
   }
   if (act === 'delete-board' && current) {
     const b = state.boards[current];
+    if (b.kind === 'home') return toast('O Início não pode ser apagado');
     if (!confirm(`Apagar "${b.title}" e tudo o que tem dentro?`)) return;
     const parent = b.parentId;
     for (const it of Object.values(state.items)) if (it.type === 'board' && it.ref === b.id) delete state.items[it.id];
     deleteBoardDeep(b.id);
     if (!Object.keys(state.boards).length) state = emptyState();
-    touch(); parent ? openBoard(parent) : showHome();
+    touch(); parent && state.boards[parent] ? openBoard(parent) : showHome();
   }
 });
 $('#file-backup').onchange = async e => {
@@ -1306,7 +1417,7 @@ $('#file-backup').onchange = async e => {
 window.addEventListener('hashchange', () => {
   const id = location.hash.slice(1);
   if (id && state.boards[id] && id !== current) openBoard(id);
-  if (!id && current) showHome();
+  if (!id && state.boards[current]?.kind !== 'home') showHome();
 });
 
 /* ---------- arranque ---------- */
@@ -1314,10 +1425,9 @@ window.addEventListener('hashchange', () => {
   try { state = await dbGet('state'); } catch (e) { console.error(e); }
   if (!state) { state = emptyState(); }
   stamp(); if (!EMBED) await dbSet('state', state); lastJSON = undoJSON();
+  if (ensureHome()) touch();
   const h = location.hash.slice(1);
-  if (h && state.boards[h]) openBoard(h);
-  else if (topBoards().length === 1 && !itemsOf(topBoards()[0].id).length) openBoard(topBoards()[0].id);
-  else showHome();
+  if (h && state.boards[h]) openBoard(h); else showHome();
   if ('serviceWorker' in navigator && !EMBED) navigator.serviceWorker.register('sw.js').catch(() => {});
   drainShared();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) drainShared(); });
@@ -1328,10 +1438,14 @@ window.addEventListener('hashchange', () => {
 /* API mínima para módulos seguintes (importador, sincronização, viagens) */
 window.Caderno = {
   get state() { return state; }, set state(s) { state = s; },
-  touch, render: () => current ? render() : renderHome(), openBoard, showHome, uid, addItem,
+  touch, render: () => render(), homeId, openBoard, showHome, uid, addItem,
   setStatus, resetSnapshot, stamp, putImage, getImage, dbGet, dbSet, dbKeys, imgCache,
   get current() { return current; }, readImage, undo, redo, focusItem, centerSpot, addToInbox, toast,
   resetUndo() { undoStack.length = redoStack.length = 0; lastJSON = undoJSON(); }
 };
 $('#btn-paste-home').onclick = () => pasteFromClipboard();
 $('#tb-paste').onclick = () => pasteFromClipboard();
+$('#tb-more').onclick = e => { e.stopPropagation(); $('#toolbar').classList.toggle('open'); };
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#toolbar')) $('#toolbar').classList.remove('open'); });
+$('#toolbar').addEventListener('click', e => { if (e.target.closest('[data-add],[data-tool],#tb-paste')) $('#toolbar').classList.remove('open'); });
+$('#status').onclick = () => { if ($('#status').classList.contains('need') || $('#status').classList.contains('err')) window.CadernoSync?.syncNow(true); else window.CadernoSync?.open(); };

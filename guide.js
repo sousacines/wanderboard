@@ -351,6 +351,6 @@ section h3{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#8
     if (e.key === 'ArrowRight') go(G.idx + 1);
     if (e.key === 'ArrowLeft') go(G.idx - 1);
   });
-  window.WanderGuide = { open, close, buildDays, findItinerary };
+  window.WanderGuide = { open, close, buildDays, findItinerary, mapQuery, plain, columns, boardsUnder };
 })();
 if (window.Caderno?.current) window.Caderno.render();

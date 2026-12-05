@@ -519,6 +519,7 @@ function renderTripChip() {
   const b = current && state.boards[current];
   const trip = !!b && isTrip(current);
   chip.hidden = !trip; $('#guide-btn').hidden = !trip;
+  $('#map-btn').hidden = !(trip || itemsOf(current).some(i => i.type === 'map'));
   if (!trip) return;
   chip.innerHTML = icon('cal') + '<span></span>';
   chip.querySelector('span').textContent = tripText(b) || 'Datas da viagem';
@@ -1220,6 +1221,7 @@ $('#tpl-dlg').addEventListener('click', e => {
 $('#btn-new-trip').onclick = openTemplates;
 $('#trip-chip').onclick = openTripDates;
 $('#guide-btn').onclick = () => window.WanderGuide?.open();
+$('#map-btn').onclick = () => window.WanderMap?.open();
 $('#trip-save').onclick = e => {
   e.preventDefault(); const b = state.boards[current]; const dlg = $('#trip-dlg');
   b.tripStart = dlg.querySelector('#trip-start').value || undefined;
@@ -1248,6 +1250,7 @@ $('#menu').addEventListener('click', async e => {
   if (act === 'paste') pasteFromClipboard();
   if (act === 'dates' && current) openTripDates();
   if (act === 'guide' && current) window.WanderGuide?.open();
+  if (act === 'map' && current) window.WanderMap?.open();
   if (act === 'rename' && current) {
     const b = state.boards[current], t = prompt('Nome do quadro:', b.title);
     if (t) { b.title = t; touch(); render(); }

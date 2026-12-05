@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=1796512790">
+<link rel="stylesheet" href="style.css?v=1796512888">
 </head>
 <body>
 <header id="topbar">
@@ -40,7 +40,7 @@
   <button id="tb-paste" data-ic="paste" title="Colar o que copiaste noutra app">Colar</button>
 </aside>
 
-<div id="board-title"><h1 contenteditable="true" spellcheck="false"></h1><button id="trip-chip" hidden></button><button id="guide-btn" hidden title="Guia de viagem: uma página por dia">Guia por dia</button></div>
+<div id="board-title"><h1 contenteditable="true" spellcheck="false"></h1><button id="trip-chip" hidden></button><button id="guide-btn" hidden title="Guia de viagem: uma página por dia">Guia por dia</button><button id="map-btn" hidden title="Todos os locais deste quadro num mapa">Mapa</button></div>
 
 <main id="viewport">
   <div id="world">
@@ -75,6 +75,7 @@
   <button data-act="paste">Colar o que copiei (imagem, link ou texto)</button>
   <button data-act="trip">Novo quadro a partir de um modelo…</button>
   <button data-act="dates">Datas da viagem (torna este quadro uma viagem)…</button>
+  <button data-act="map">Mapa com todos os locais</button>
   <button data-act="guide">Guia por dia (criar ou abrir)…</button>
   <button data-act="sync">Sincronização com o Google Drive…</button>
   <button data-act="export">Descarregar cópia de segurança (JSON)</button>
@@ -124,10 +125,14 @@
   <div class="row"><span class="spacer"></span><button type="button" id="tpl-cancel">Cancelar</button></div>
 </form></dialog>
 <section id="guide" hidden></section>
-<script src="config.js?v=1796512790"></script>
-<script src="app.js?v=1796512790"></script>
-<script src="sync.js?v=1796512790"></script>
-<script src="guide.js?v=1796512790"></script>
-<script src="importer.js?v=1796512790"></script>
+<section id="bmap" hidden></section>
+<script src="config.js?v=1796512888"></script>
+<script src="app.js?v=1796512888"></script>
+<script src="sync.js?v=1796512888"></script>
+<link rel="stylesheet" href="lib/leaflet.css">
+<script src="lib/leaflet.js"></script>
+<script src="boardmap.js?v=1796512888"></script>
+<script src="guide.js?v=1796512888"></script>
+<script src="importer.js?v=1796512888"></script>
 </body>
 </html>

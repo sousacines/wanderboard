@@ -212,3 +212,27 @@ dialog .row .spacer{flex:1}
 /* faixa de título branca, como um cabeçalho de página */
 #board-title{background:rgba(255,255,255,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);height:46px}
 #board-title h1{font-size:20px}
+
+/* mapa */
+.item.map .mhead{display:flex;align-items:center;gap:8px}
+.item.map .mhead svg.i{width:18px;height:18px;color:#d0473a;flex:none}
+.item.map .mhead .title{font-weight:600}
+.item.map .mframe{margin:8px -12px 6px;height:190px;background:#eef0f1;overflow:hidden}
+.item.map .mframe iframe{width:100%;height:100%;border:0;pointer-events:none}
+.item.map.sel .mframe iframe{pointer-events:auto}
+.item.map .mempty{display:grid;place-items:center;height:100%;color:var(--faint);font-size:13px;padding:0 20px;text-align:center}
+.item.map .mgo{font-size:12px;color:var(--muted)}
+/* totais de tabela */
+.item.table tr.tsum td{background:#f6f7f8;font-weight:700;border-top:2px solid var(--line)}
+/* datas da viagem */
+#trip-chip{pointer-events:auto;display:flex;align-items:center;gap:6px;margin-left:12px;font-size:12.5px;color:var(--muted);padding:4px 10px;border-radius:999px;background:#f1f3f4}
+#trip-chip:hover{background:var(--hover);color:var(--ink)}
+#trip-chip svg.i{width:14px;height:14px}
+#trip-chip.empty{opacity:.0}
+#board-title:hover #trip-chip.empty{opacity:1}
+dialog .muted{color:var(--muted);font-size:13px}
+.home-actions{display:flex;gap:10px;margin-top:18px}
+.home-actions button:not(.primary){padding:9px 16px;border-radius:8px;border:1px solid var(--line);background:#fff}
+/* arrastar da barra */
+#drag-ghost{position:fixed;left:0;top:0;z-index:100;pointer-events:none;display:flex;align-items:center;gap:8px;background:#fff;border-radius:8px;box-shadow:var(--shadow-lg);padding:10px 14px;font-size:13px;font-weight:600;opacity:.95}
+#drag-ghost svg.i{width:18px;height:18px}

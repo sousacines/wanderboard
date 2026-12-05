@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=1796502543">
+<link rel="stylesheet" href="style.css?v=1796510490">
 </head>
 <body>
 <header id="topbar">
@@ -32,13 +32,14 @@
   <button data-add="board" data-ic="board">Quadro</button>
   <button data-add="column" data-ic="column">Coluna</button>
   <button data-add="table" data-ic="table">Tabela</button>
+  <button data-add="map" data-ic="map">Mapa</button>
   <button data-tool="arrow" data-ic="arrow" title="Seta: clica num cartão e depois noutro">Seta</button>
   <div class="sepbar"></div>
   <button data-add="image" data-ic="image">Imagem</button>
   <button data-add="file" data-ic="file">Ficheiro</button>
 </aside>
 
-<div id="board-title"><h1 contenteditable="true" spellcheck="false"></h1></div>
+<div id="board-title"><h1 contenteditable="true" spellcheck="false"></h1><button id="trip-chip" hidden></button></div>
 
 <main id="viewport">
   <div id="world">
@@ -65,11 +66,13 @@
   <div class="home-inner">
     <h1>Os meus quadros</h1>
     <div id="board-list"></div>
-    <button id="btn-new-board" class="primary">+ Novo quadro</button>
+    <div class="home-actions"><button id="btn-new-trip" class="primary">+ Nova viagem</button> <button id="btn-new-board">+ Quadro vazio</button></div>
   </div>
 </section>
 
 <div id="menu" class="popover" hidden>
+  <button data-act="trip">Nova viagem a partir do modelo…</button>
+  <button data-act="dates">Datas desta viagem…</button>
   <button data-act="sync">Sincronização com o Google Drive…</button>
   <button data-act="export">Descarregar cópia de segurança (JSON)</button>
   <button data-act="import">Restaurar cópia de segurança…</button>
@@ -100,9 +103,16 @@
   </form>
 </dialog>
 
-<script src="config.js?v=1796502543"></script>
-<script src="app.js?v=1796502543"></script>
-<script src="sync.js?v=1796502543"></script>
-<script src="importer.js?v=1796502543"></script>
+<dialog id="trip-dlg"><form>
+  <h2>Datas da viagem</h2>
+  <label>Partida <input type="date" id="trip-start"></label>
+  <label>Regresso <input type="date" id="trip-end"></label>
+  <p class="muted">Aparece a contagem decrescente no quadro e na página inicial.</p>
+  <div class="row"><button id="trip-cancel">Cancelar</button><button id="trip-save" class="primary">Guardar</button></div>
+</form></dialog>
+<script src="config.js?v=1796510490"></script>
+<script src="app.js?v=1796510490"></script>
+<script src="sync.js?v=1796510490"></script>
+<script src="importer.js?v=1796510490"></script>
 </body>
 </html>

@@ -75,6 +75,9 @@ const IC = {
   list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r=".8"/><circle cx="4.5" cy="12" r=".8"/><circle cx="4.5" cy="18" r=".8"/>',
   olist: '<path d="M10 6h10M10 12h10M10 18h10M4 5l1.5-1v5M4 14h3l-3 4h3"/>',
   hr: '<path d="M4 12h16"/>',
+  map: '<path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/>',
+  cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  trip: '<path d="M2 16l20-6-3-3-6 2-6-5-2 1 4 6-5 2-2-2-2 1z"/>',
   logo: '<path d="M3 18c3-6 6-9 9-9s5 3 9-3"/><circle cx="12" cy="9" r="2.2"/><path d="M5 21h14"/>'
 };
 const icon = (n, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24">${IC[n] || ''}</svg>`;
@@ -146,7 +149,8 @@ function addItem(type, x, y, extra = {}) {
   if (type === 'link') { it.url = extra.url || ''; it.title = extra.title || ''; it.note = ''; }
   if (type === 'image') { it.w = 280; it.caption = ''; }
   if (type === 'column') { it.title = ''; it.children = []; it.w = 300; it.color = 'transparent'; }
-  if (type === 'table') { it.rows = [['', '', ''], ['', '', ''], ['', '', '']]; it.w = 420; }
+  if (type === 'table') { it.rows = extra.rows || [['', '', ''], ['', '', ''], ['', '', '']]; it.w = extra.w || 420; }
+  if (type === 'map') { it.place = extra.place || ''; it.note = ''; it.w = 300; }
   if (type === 'board') {
     it.w = 90;
     const b = { id: uid(), title: extra.title || 'Novo quadro', parentId: current, color: BOARD_COLORS[Object.keys(state.boards).length % BOARD_COLORS.length], created: Date.now() };
@@ -225,6 +229,7 @@ function render() {
 }
 
 function renderTitle() {
+  renderTripChip();
   const h = $('#board-title h1'); if (!h) return;
   if (!current) { h.textContent = ''; return; }
   if (document.activeElement !== h) h.textContent = state.boards[current].title || 'Sem título';
@@ -247,7 +252,7 @@ function renderHome() {
   topBoards().sort((a, b) => b.created - a.created).forEach(b => {
     const d = document.createElement('div'); d.className = 'board-card';
     const tx = document.createElement('div'); tx.innerHTML = '<b></b><small></small>';
-    tx.querySelector('b').textContent = b.title; tx.querySelector('small').textContent = boardCount(b.id);
+    tx.querySelector('b').textContent = b.title; tx.querySelector('small').textContent = [tripText(b, true), boardCount(b.id)].filter(Boolean).join(' · ');
     d.append(boardIcon(b), tx);
     d.onclick = () => openBoard(b.id);
     list.appendChild(d);
@@ -343,6 +348,26 @@ function renderItem(it) {
     lk.appendChild(a); body.appendChild(lk);
     body.appendChild(editable('div', esc(it.note), 'Nota', e => it.note = e.textContent, 'lnote'));
   }
+  if (it.type === 'map') {
+    const head = document.createElement('div'); head.className = 'mhead'; head.innerHTML = icon('map');
+    const place = editable('div', esc(it.place), 'Nome do local ou morada', e => it.place = e.textContent, 'title');
+    head.appendChild(place); body.appendChild(head);
+    const frame = document.createElement('div'); frame.className = 'mframe';
+    const draw = () => {
+      frame.innerHTML = '';
+      if (!it.place?.trim()) { frame.innerHTML = '<div class="mempty">Escreve um local para ver o mapa</div>'; return; }
+      if (!navigator.onLine) { frame.innerHTML = '<div class="mempty">Mapa disponível quando houver internet</div>'; return; }
+      const f = document.createElement('iframe'); f.loading = 'lazy'; f.referrerPolicy = 'no-referrer-when-downgrade';
+      f.src = 'https://maps.google.com/maps?q=' + encodeURIComponent(it.place) + '&z=13&output=embed'; frame.appendChild(f);
+    };
+    draw(); place.addEventListener('blur', draw);
+    body.appendChild(frame);
+    const go = document.createElement('a'); go.className = 'mgo'; go.target = '_blank'; go.rel = 'noopener';
+    go.textContent = 'Abrir no Google Maps';
+    go.addEventListener('pointerdown', e => { e.stopPropagation(); go.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(it.place || ''); });
+    body.appendChild(go);
+    body.appendChild(editable('div', esc(it.note), 'Nota (horário, reserva…)', e => it.note = e.textContent, 'lnote'));
+  }
   if (it.type === 'image') {
     const img = document.createElement('img'); img.alt = it.caption || '';
     if (it.src) img.src = it.src;
@@ -370,6 +395,12 @@ function renderItem(it) {
       });
       tb.appendChild(tr);
     });
+    const sums = tableSums(it);
+    if (sums) {
+      const tr = document.createElement('tr'); tr.className = 'tsum';
+      sums.forEach((v, c) => { const td = document.createElement('td'); td.textContent = v == null ? (c === 0 ? 'Total' : '') : fmtNum(v); tr.appendChild(td); });
+      tb.appendChild(tr);
+    }
     body.appendChild(tb);
     const bar = document.createElement('div'); bar.className = 'tbar';
     const btn = (t, f) => { const b = document.createElement('button'); b.textContent = t; b.addEventListener('pointerdown', e => e.stopPropagation()); b.onclick = () => { f(); touch(); rerender(it); }; bar.appendChild(b); };
@@ -433,6 +464,84 @@ function countText(list) {
   if (nc || !nb) parts.push(`${nc} ${nc === 1 ? 'cartão' : 'cartões'}`);
   return parts.join(', ');
 }
+/* ---------- números em tabelas (orçamentos) ---------- */
+function parseNum(html) {
+  const t = String(html || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').trim();
+  if (!t) return undefined;
+  const m = t.match(/^(?:[€$£]|R\$|US\$)?\s?([-+]?\d[\d.,\s]*)\s?(?:[€$£]|eur|euros?|usd|ars|clp|\$)?$/i); if (!m) return null;
+  let n = m[1].replace(/\s/g, '');
+  const lc = n.lastIndexOf(','), ld = n.lastIndexOf('.');
+  if (lc > -1 && ld > -1) n = lc > ld ? n.replace(/\./g, '').replace(',', '.') : n.replace(/,/g, '');
+  else if (lc > -1) n = /,\d{3}$/.test(n) && n.split(',').length > 2 ? n.replace(/,/g, '') : n.replace(',', '.');
+  else if (ld > -1 && /^\d{1,3}(\.\d{3})+$/.test(n)) n = n.replace(/\./g, '');
+  const v = parseFloat(n); return isFinite(v) ? v : null;
+}
+function tableSums(it) {
+  const rows = it.rows.slice(1); if (rows.length < 2) return null;
+  let any = false;
+  const sums = it.rows[0].map((_, c) => {
+    let num = 0, bad = 0, s = 0;
+    rows.forEach(r => { const v = parseNum(r[c]); if (v === undefined) return; if (v === null) bad++; else { num++; s += v; } });
+    if (num >= 2 && num >= bad * 2) { any = true; return s; }
+    return null;
+  });
+  return any ? sums : null;
+}
+const fmtNum = v => v.toLocaleString('pt-PT', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 });
+
+/* ---------- datas da viagem ---------- */
+const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+function tripText(b, short) {
+  if (!b?.tripStart) return '';
+  const d0 = new Date(b.tripStart + 'T12:00'), d1 = b.tripEnd ? new Date(b.tripEnd + 'T12:00') : null;
+  const f = d => d.getDate() + ' ' + MES[d.getMonth()];
+  const range = f(d0) + (d1 ? ' – ' + f(d1) : '') + ' ' + (d1 || d0).getFullYear();
+  const today = new Date(); today.setHours(12, 0, 0, 0);
+  const days = Math.round((d0 - today) / 864e5), end = d1 ? Math.round((d1 - today) / 864e5) : days;
+  const rel = days > 1 ? `faltam ${days} dias` : days === 1 ? 'é amanhã!' : days === 0 ? 'é hoje!' : end >= 0 ? 'em viagem ✈︎' : '';
+  return short ? rel : range + (rel ? ' · ' + rel : '');
+}
+function renderTripChip() {
+  const chip = $('#trip-chip'); if (!chip) return;
+  const b = current && state.boards[current];
+  chip.hidden = !b;
+  if (!b) return;
+  chip.innerHTML = icon('cal') + '<span></span>';
+  chip.querySelector('span').textContent = tripText(b) || 'Datas da viagem';
+  chip.classList.toggle('empty', !b.tripStart);
+}
+function openTripDates() {
+  const b = state.boards[current]; if (!b) return;
+  const dlg = $('#trip-dlg');
+  dlg.querySelector('#trip-start').value = b.tripStart || '';
+  dlg.querySelector('#trip-end').value = b.tripEnd || '';
+  dlg.showModal();
+}
+
+/* ---------- modelo de viagem ---------- */
+function tripTemplate(title, place) {
+  const id = uid();
+  state.boards[id] = { id, title, parentId: null, color: BOARD_COLORS[topBoards().length % BOARD_COLORS.length], created: Date.now() };
+  const prev = current; current = id;
+  const col = (x, t) => { const c = addItem('column', x, 0); c.title = t; return c; };
+  const into = (colIt, type, extra, fill) => { const it = addItem(type, 0, 0, extra); fill && fill(it); it.columnId = colIt.id; colIt.children.push(it.id); return it; };
+  const c1 = col(0, 'Antes de partir');
+  into(c1, 'todo', {}, it => { it.title = 'Documentos'; it.tasks = ['Passaporte / cartão de cidadão válido', 'Visto ou autorização de entrada', 'Seguro de viagem', 'Cartões e moeda local', 'Cópias digitais dos documentos'].map(t => ({ id: uid(), text: t, done: false })); });
+  into(c1, 'todo', {}, it => { it.title = 'Mala'; it.tasks = ['Roupa para os dias', 'Carregadores e adaptador de tomada', 'Medicamentos', 'Produtos de higiene', 'Calçado confortável'].map(t => ({ id: uid(), text: t, done: false })); });
+  const c2 = col(320, 'Alojamento');
+  into(c2, 'note', {}, it => it.html = '<h2>Hotel</h2><p><b>Morada:</b> </p><p><b>Check-in:</b> </p><p><b>Check-out:</b> </p><p><b>Reserva n.º:</b> </p>');
+  const c3 = col(640, 'Transportes');
+  into(c3, 'note', {}, it => it.html = '<h2>Voo de ida</h2><p><b>Companhia / n.º:</b> </p><p><b>Partida:</b> </p><p><b>Chegada:</b> </p>');
+  into(c3, 'note', {}, it => it.html = '<h2>Voo de regresso</h2><p><b>Companhia / n.º:</b> </p><p><b>Partida:</b> </p><p><b>Chegada:</b> </p>');
+  const c4 = col(960, 'Locais a visitar');
+  into(c4, 'map', { place: place || title });
+  addItem('table', 1290, 0, { w: 560, rows: [['DIA', 'LOCAL', 'PLANO', 'DORMIR'], ['Dia 1', '', '', ''], ['Dia 2', '', '', ''], ['Dia 3', '', '', ''], ['Dia 4', '', '', '']] });
+  addItem('table', 1290, 330, { w: 360, rows: [['ITEM', 'PREVISTO (€)', 'GASTO (€)'], ['Voos', '', ''], ['Alojamento', '', ''], ['Transportes', '', ''], ['Atividades', '', ''], ['Comida', '', '']] });
+  current = prev;
+  touch();
+  return id;
+}
+
 function boardCount(bid) { return countText(itemsOf(bid).filter(i => !i.columnId || state.items[i.columnId]?.type === 'column').filter(i => i.type !== 'column')); }
 function boardIcon(b) {
   const ico = document.createElement('div'); ico.className = 'ico'; ico.style.backgroundColor = b.color;
@@ -744,7 +853,9 @@ function focusItem(id) {
 }
 
 /* ---------- adicionar a partir da barra ---------- */
+let dropAt = null;                 // posição escolhida ao arrastar da barra
 function centerSpot() {           // primeiro lugar livre perto do centro da vista
+  if (dropAt) { const p = dropAt; dropAt = null; return p; }
   const r = $('#viewport').getBoundingClientRect();
   const c = toWorld(r.left + r.width / 2, r.top + r.height / 3);
   const boxes = itemsOf(current).filter(i => !i.columnId).map(i => rectOf(i.id)).filter(Boolean);
@@ -758,7 +869,7 @@ function centerSpot() {           // primeiro lugar livre perto do centro da vis
   return { x: c.x - 120, y: c.y };
 }
 document.querySelectorAll('#toolbar [data-add]').forEach(b => b.onclick = async () => {
-  if (!current) return;
+  if (!current || b.dataset.skipClick) return;
   const type = b.dataset.add, p = centerSpot();
   if (type === 'image') return $('#file-image').click();
   if (type === 'file') return $('#file-any').click();
@@ -773,6 +884,27 @@ document.querySelectorAll('#toolbar [data-add]').forEach(b => b.onclick = async 
   if (last) focusItem(last.id);
 });
 document.querySelectorAll('#toolbar [data-tool]').forEach(b => b.onclick = () => setTool(tool === b.dataset.tool ? null : b.dataset.tool));
+/* arrastar um tipo de cartão da barra para o sítio certo do quadro (como no Milanote) */
+document.querySelectorAll('#toolbar [data-add]').forEach(b => b.addEventListener('pointerdown', e => {
+  if (!current || e.button) return;
+  const sx = e.clientX, sy = e.clientY; let ghost = null;
+  const move = ev => {
+    if (!ghost && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
+    if (!ghost) { ghost = document.createElement('div'); ghost.id = 'drag-ghost'; ghost.innerHTML = icon(b.dataset.ic) + '<span>' + b.textContent + '</span>'; document.body.appendChild(ghost); }
+    ghost.style.transform = `translate(${ev.clientX - 20}px,${ev.clientY - 20}px)`;
+  };
+  const up = ev => {
+    removeEventListener('pointermove', move); removeEventListener('pointerup', up);
+    if (!ghost) return;
+    ghost.remove();
+    const vr = $('#viewport').getBoundingClientRect();
+    b.dataset.skipClick = '1'; setTimeout(() => delete b.dataset.skipClick, 50);
+    if (ev.clientX < vr.left || ev.clientY < vr.top) return;
+    const p = toWorld(ev.clientX, ev.clientY); dropAt = { x: p.x - 20, y: p.y - 20 };
+    delete b.dataset.skipClick; b.click(); delete b.dataset.skipClick;
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', up);
+}));
 
 /* imagens: reduzidas a 1600px e guardadas como JPEG/PNG embutido */
 function readImage(file) {
@@ -867,7 +999,7 @@ const sdlg = $('#search-dlg'), sq = $('#search-q'), sres = $('#search-results');
 const plain = h => (h || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
 const norm = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function itemText(i) {
-  return [i.title, plain(i.html), i.note, i.caption, i.url, i.name, ...(i.tasks || []).map(t => t.text), ...(i.rows || []).flat().map(plain),
+  return [i.title, i.place, plain(i.html), i.note, i.caption, i.url, i.name, ...(i.tasks || []).map(t => t.text), ...(i.rows || []).flat().map(plain),
     i.type === 'board' ? state.boards[i.ref]?.title : ''].filter(Boolean).join(' ');
 }
 function openSearch() { sq.value = ''; sres.innerHTML = ''; sdlg.showModal(); sq.focus(); }
@@ -909,23 +1041,48 @@ $('#btn-zoom-reset').onclick = () => { view.z = 1; applyView(); drawArrows(); };
 $('#btn-menu').onclick = e => { e.stopPropagation(); $('#menu').hidden = !$('#menu').hidden; };
 document.addEventListener('click', e => { if (!e.target.closest('#menu')) $('#menu').hidden = true; });
 $('#btn-new-board').onclick = () => {
-  const title = prompt('Nome da viagem:', 'Nova viagem'); if (!title) return;
+  const title = prompt('Nome do quadro:', 'Novo quadro'); if (!title) return;
   const id = uid();
   state.boards[id] = { id, title, parentId: null, color: BOARD_COLORS[topBoards().length % BOARD_COLORS.length], created: Date.now() };
   touch(); openBoard(id);
 };
+function newTrip() {
+  const place = prompt('Para onde vais? (ex.: Japão, Roma)'); if (!place) return;
+  const id = tripTemplate(place.trim().toUpperCase(), place.trim());
+  if (current && current !== id) {             // dentro de um quadro: fica também como sub-quadro aqui
+    state.boards[id].parentId = current;
+    const p = centerSpot(); const it = addItem('board', p.x, p.y, {});
+    delete state.boards[it.ref]; it.ref = id;
+  }
+  touch(); openBoard(id); openTripDates();
+}
+$('#btn-new-trip').onclick = newTrip;
+$('#trip-chip').onclick = openTripDates;
+$('#trip-save').onclick = e => {
+  e.preventDefault(); const b = state.boards[current]; const dlg = $('#trip-dlg');
+  b.tripStart = dlg.querySelector('#trip-start').value || undefined;
+  b.tripEnd = dlg.querySelector('#trip-end').value || undefined;
+  if (b.tripStart && b.tripEnd && b.tripEnd < b.tripStart) [b.tripStart, b.tripEnd] = [b.tripEnd, b.tripStart];
+  touch(); dlg.close(); renderTripChip();
+};
+$('#trip-cancel').onclick = e => { e.preventDefault(); $('#trip-dlg').close(); };
 $('#menu').addEventListener('click', async e => {
   const act = e.target.dataset.act; if (!act) return;
   $('#menu').hidden = true;
   if (act === 'sync') return window.CadernoSync?.open();
   if (act === 'export') {
     const images = {};
-    for (const it of Object.values(state.items)) if (it.img) images[it.img] = await getImage(it.img);
+    const refs = new Set();
+    for (const it of Object.values(state.items)) { if (it.img) refs.add(it.img); if (it.fileId) refs.add(it.fileId); }
+    for (const b of Object.values(state.boards)) if (b.cover) refs.add(b.cover);
+    for (const r of refs) images[r] = await getImage(r);
     const blob = new Blob([JSON.stringify({ ...state, images })], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
     a.download = `wanderboard-${new Date().toISOString().slice(0, 10)}.json`; a.click();
   }
   if (act === 'import') $('#file-backup').click();
+  if (act === 'trip') newTrip();
+  if (act === 'dates' && current) openTripDates();
   if (act === 'rename' && current) {
     const b = state.boards[current], t = prompt('Nome do quadro:', b.title);
     if (t) { b.title = t; touch(); render(); }

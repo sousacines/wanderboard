@@ -253,19 +253,25 @@ function renderHome() {
 
 function editable(tag, value, ph, onInput, cls = '') {
   const el = document.createElement(tag);
-  el.contentEditable = 'true'; el.dataset.ph = ph; if (cls) el.className = cls;
+  el.contentEditable = 'false'; el.dataset.ed = '1'; el.dataset.ph = ph; if (cls) el.className = cls;
   el.innerHTML = value || '';
   el.addEventListener('input', () => { onInput(el); touch(); });
-  el.addEventListener('pointerdown', e => {
-    e.stopPropagation();
-    const id = el.closest('.item')?.dataset.id;
-    if (id && !sel.has(id) && tool !== 'arrow') select({ kind: 'item', id });
-  });
+  el.addEventListener('pointerdown', e => { if (el.isContentEditable) e.stopPropagation(); });   // a editar: selecionar texto
+  el.addEventListener('blur', () => { el.contentEditable = 'false'; });
   el.addEventListener('paste', e => {          // colar só texto
     e.preventDefault();
     document.execCommand('insertText', false, e.clipboardData.getData('text/plain'));
   });
   return el;
+}
+/* entrar em edição de um campo, com o cursor no ponto clicado (ou no fim) */
+function enterEdit(field, x, y) {
+  if (!field) return;
+  field.contentEditable = 'true'; field.focus();
+  const s = getSelection(); let r = null;
+  if (x != null && document.caretRangeFromPoint) { r = document.caretRangeFromPoint(x, y); if (r && !field.contains(r.startContainer)) r = null; }
+  if (!r) { r = document.createRange(); r.selectNodeContents(field); r.collapse(false); }
+  s.removeAllRanges(); s.addRange(r);
 }
 function cleanHTML(h) {               // limpa HTML colado: só formatação simples
   const d = new DOMParser().parseFromString(h, 'text/html'), ok = /^(B|STRONG|I|EM|U|A|P|BR|UL|OL|LI|H1|H2|H3|HR|BLOCKQUOTE|MARK)$/;
@@ -288,9 +294,9 @@ function renderItem(it) {
   el.className = `item ${it.type}` + (sel.has(it.id) ? ' sel' : '') + (it.type === 'board' && !it.columnId ? ' tile' : '');
   el.dataset.id = it.id;
   el.style.left = it.x + 'px'; el.style.top = it.y + 'px'; el.style.width = it.w + 'px';
-  if (it.type !== 'column') el.style.background = it.color;
+  if (it.type !== 'column' && it.type !== 'board') el.style.background = it.color;
 
-  if (it.type !== 'board') { const g = document.createElement('div'); g.className = 'grip'; el.appendChild(g); }
+  // (sem pega: o cartão arrasta-se de qualquer ponto, como no Milanote)
   const body = document.createElement('div'); body.className = 'body'; el.appendChild(body);
 
   if (it.type === 'note') {
@@ -304,7 +310,7 @@ function renderItem(it) {
   }
   if (it.type === 'todo') {
     const tt = editable('div', esc(it.title), 'Lista de tarefas', e => it.title = e.textContent, 'title');
-    tt.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); body.querySelector('li [contenteditable]')?.focus(); } });
+    tt.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); enterEdit(body.querySelector('li [data-ed]')); } });
     body.appendChild(tt);
     const ul = document.createElement('ul');
     it.tasks.forEach((t, idx) => {
@@ -355,7 +361,6 @@ function renderItem(it) {
       const tr = document.createElement('tr');
       row.forEach((cell, c) => {
         const td = editable('td', cell, '', e => { it.rows[r][c] = e.innerHTML; });
-        td.contentEditable = 'true';
         if (it.hdr?.[r]?.[c] || (r === 0 && !it.hdr)) td.className = 'hd';
         if (r === 0 && it.colW?.[c]) td.style.width = it.colW[c] + 'px';
         tr.appendChild(td);
@@ -386,6 +391,8 @@ function renderItem(it) {
     const ico = boardIcon(b);
     const txt = document.createElement('div'); txt.style.minWidth = 0;
     const title = editable('div', esc(b.title), 'Nome do quadro', e => { b.title = e.textContent; }, 'title');
+    delete title.dataset.ed;                      // nos quadros, clicar abre; o nome muda-se com duplo clique
+    title.addEventListener('dblclick', e => { e.stopPropagation(); enterEdit(title, e.clientX, e.clientY); });
     const cnt = document.createElement('div'); cnt.className = 'count';
     cnt.textContent = boardCount(it.ref);
     txt.append(title, cnt);
@@ -393,9 +400,8 @@ function renderItem(it) {
     open.addEventListener('pointerdown', e => e.stopPropagation());
     open.onclick = () => openBoard(it.ref);
     el.append(ico, txt, open);
-    ico.addEventListener('click', () => { if (!justDragged) openBoard(it.ref); });
-    ico.style.cursor = 'pointer';
-    el.addEventListener('dblclick', e => { if (!e.target.isContentEditable) openBoard(it.ref); });
+    el.addEventListener('click', e => { if (!justDragged && !e.shiftKey && !e.metaKey && !e.ctrlKey && !title.isContentEditable && !e.target.closest('.del,.resize')) openBoard(it.ref); });
+    el.style.cursor = 'pointer';
   }
 
   if (!it.columnId) {
@@ -438,8 +444,7 @@ function rerender(it, focusTask) {
   if (!old) return render();
   const nu = renderItem(it); old.replaceWith(nu);
   if (focusTask != null) {
-    const t = nu.querySelectorAll('li [contenteditable]')[focusTask];
-    if (t) { t.focus(); const r = document.createRange(); r.selectNodeContents(t); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+    enterEdit(nu.querySelectorAll('li [data-ed]')[focusTask]);
   }
   drawArrows();
 }
@@ -529,7 +534,9 @@ $('#viewport').addEventListener('pointerdown', e => {
     const r = rectOf(id);
     const group = [...sel].filter(g => g !== id && state.items[g] && !state.items[g].columnId)
       .map(g => ({ id: g, x: state.items[g].x, y: state.items[g].y, el: document.querySelector(`.item[data-id="${g}"]`) }));
-    drag = { kind: 'move', id, ox: p.x - r.x, oy: p.y - r.y, sx: e.clientX, sy: e.clientY, started: false, el: itemEl, group, x0: null, y0: null };
+    drag = { kind: 'move', id, ox: p.x - r.x, oy: p.y - r.y, sx: e.clientX, sy: e.clientY, started: false, el: itemEl, group, x0: null, y0: null,
+             field: e.target.closest('[data-ed]') };
+    if (!e.target.closest('[contenteditable="true"]')) document.activeElement?.blur?.();
   }
   $('#viewport').setPointerCapture(e.pointerId);
 });
@@ -608,6 +615,9 @@ function endDrag(e) {
   if (drag.started || drag.kind === 'marquee' || drag.kind === 'resize') { justDragged = true; setTimeout(() => justDragged = false, 50); }
   if (drag.kind === 'pinch') { if (pointers.size < 2) drag = null; return; }
   if (drag.kind === 'marquee') { $('#marquee').style.display = 'none'; drag = null; return; }
+  if (drag.kind === 'move' && !drag.started && drag.field && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
+    enterEdit(drag.field, e.clientX, e.clientY);
+  }
   if (drag.kind === 'move' && drag.started) {
     const it = state.items[drag.id];
     const colEl = it.type !== 'column' ? columnAt(e.clientX, e.clientY, it.id) : null;
@@ -726,9 +736,8 @@ function undo() { flushSave(); if (!undoStack.length) return; redoStack.push(und
 function redo() { flushSave(); if (!redoStack.length) return; undoStack.push(undoJSON()); restore(redoStack.pop()); }
 
 function focusItem(id) {
-  const ed = document.querySelector(`.item[data-id="${id}"] [contenteditable]`);
-  if (ed) ed.focus();
   select({ kind: 'item', id });
+  enterEdit(document.querySelector(`.item[data-id="${id}"] [data-ed]`));
 }
 
 /* ---------- adicionar a partir da barra ---------- */

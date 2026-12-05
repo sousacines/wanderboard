@@ -13,7 +13,7 @@
   const MES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 
   /* ---------- ler o itinerário ---------- */
-  const isDayHeader = t => /^(dia|dias|data|datas|day|date)\b/.test(norm(t));
+  const isDayHeader = t => /^(dia|dias|data|datas|day|date)\b/.test(norm(plain(t)));
   function boardsUnder(id) {
     const out = [id], all = Object.values(C.state.boards);
     for (let i = 0; i < out.length; i++) all.forEach(b => { if (b.parentId === out[i] && !out.includes(b.id)) out.push(b.id); });
@@ -121,7 +121,7 @@
     const board = C.state.boards[bid], table = findItinerary(bid);
     const g = $('#guide');
     if (!table) {
-      g.innerHTML = `<header class="g-top"><button class="g-back">← Voltar ao quadro</button></header>
+      g.innerHTML = `<header class="g-top"><button class="g-back" style="width:auto;font-size:15px;padding:0 10px">← Voltar ao quadro</button></header>
         <div class="g-empty"><h2>Ainda não há itinerário neste quadro</h2>
         <p>O guia é feito a partir de uma tabela cuja primeira coluna se chama <b>DIA</b> ou <b>DATA</b> (e, se quiseres, <b>LOCAL</b> e <b>PLANO</b> ou <b>DESCRIÇÃO</b>). Linhas sem data ficam no dia de cima, como hotéis e transportes.</p>
         <button class="primary g-mk">Criar tabela de itinerário</button></div>`;

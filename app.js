@@ -6,7 +6,7 @@
 const DB_NAME = 'wanderboard', STORE = 'kv';
 function idb() {
   return new Promise((res, rej) => {
-    const r = indexedDB.open(DB_NAME, 2);
+    const r = (window.__idbFactory || indexedDB).open(DB_NAME, 2);
     r.onupgradeneeded = () => {
       if (!r.result.objectStoreNames.contains(STORE)) r.result.createObjectStore(STORE);
       if (!r.result.objectStoreNames.contains('img')) r.result.createObjectStore('img');
@@ -94,7 +94,9 @@ function emptyState() {
 }
 
 let saveTimer = null;
+const EMBED = window.parent !== window && /[?&]embed=1/.test(location.search);
 function touch() {
+  if (EMBED) return;                         // modo de importação embutido: nunca grava o estado
   state.updatedAt = Date.now();
   setStatus('A guardar…');
   if (restoring) { clearTimeout(saveTimer); }
@@ -947,12 +949,12 @@ window.addEventListener('hashchange', () => {
 (async function init() {
   try { state = await dbGet('state'); } catch (e) { console.error(e); }
   if (!state) { state = emptyState(); }
-  stamp(); await dbSet('state', state); lastJSON = undoJSON();
+  stamp(); if (!EMBED) await dbSet('state', state); lastJSON = undoJSON();
   const h = location.hash.slice(1);
   if (h && state.boards[h]) openBoard(h);
   else if (topBoards().length === 1 && !itemsOf(topBoards()[0].id).length) openBoard(topBoards()[0].id);
   else showHome();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && !EMBED) navigator.serviceWorker.register('sw.js').catch(() => {});
   window.addEventListener('online', () => setStatus('Guardado'));
   window.addEventListener('offline', () => setStatus('Offline · guardado neste aparelho'));
 })();

@@ -196,6 +196,35 @@
       if (d.last) { progress('Importação concluída'); C.render(); document.dispatchEvent(new CustomEvent('state-saved')); }
     }
   });
+  /* modo embutido: a página do Milanote incorpora o Wanderboard e envia as imagens diretamente.
+     Pede acesso ao armazenamento "principal" do Wanderboard (Storage Access API). */
+  if (window.parent !== window && /[?&]embed=1/.test(location.search)) {
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#fff;display:grid;place-items:center;font:15px system-ui';
+    ov.innerHTML = '<div style="text-align:center"><p>Importação do Milanote</p><button id="sa-btn" style="padding:12px 20px;font-size:15px;border-radius:8px;background:#24292e;color:#fff;border:0;cursor:pointer">Permitir importação</button><p id="sa-msg" style="color:#888"></p></div>';
+    document.body.appendChild(ov);
+    let ok = false;
+    ov.querySelector('#sa-btn').onclick = async () => {
+      try {
+        const h = await document.requestStorageAccess({ indexedDB: true });
+        window.__idbFactory = h.indexedDB; ok = true;
+        const n = (await C.dbKeys('img')).length, st = await C.dbGet('state');
+        ov.querySelector('#sa-msg').textContent = 'Ligado. Quadros: ' + Object.keys(st?.boards || {}).length + ' · imagens: ' + n;
+        window.parent.postMessage({ type: 'wb-embed-ready', boards: Object.keys(st?.boards || {}).length, imgs: n }, '*');
+      } catch (e) { ov.querySelector('#sa-msg').textContent = 'Sem acesso: ' + e; window.parent.postMessage({ type: 'wb-embed-error', error: String(e) }, '*'); }
+    };
+    window.addEventListener('message', async ev => {
+      if (!MN_ORIGINS.includes(ev.origin) || !ok) return;
+      const d = ev.data || {};
+      if (d.type === 'mn-images') {
+        for (const im of d.items) await C.dbSet(im.id, im.dataUrl, 'img');
+        const n = (await C.dbKeys('img')).length;
+        ov.querySelector('#sa-msg').textContent = 'Imagens guardadas: ' + n;
+        ev.source.postMessage({ type: 'wb-images-ack', seq: d.seq, have: n }, ev.origin);
+      }
+      if (d.type === 'mn-have') ev.source.postMessage({ type: 'wb-have', ids: await C.dbKeys('img') }, ev.origin);
+    });
+  }
   if (window.opener && location.hash.includes('importar')) {
     for (const o of MN_ORIGINS) try { window.opener.postMessage({ type: 'wb-ready' }, o); } catch {}
   }

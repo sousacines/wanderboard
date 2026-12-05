@@ -152,7 +152,7 @@
 
   /* ---------- ciclo de sincronização ---------- */
   async function syncNow(interactive = false) {
-    if (!enabled()) return;
+    if (!enabled() || window.parent !== window) return;
     if (busy) { again = true; return; }
     if (!navigator.onLine) return C.setStatus('Offline · guardado neste aparelho');
     busy = true;
@@ -242,5 +242,5 @@
   document.getElementById('sync-close').onclick = e => { e.preventDefault(); document.getElementById('sync-dlg').close(); };
   window.CadernoSync = { open: openSettings, syncNow, merge };
 
-  if (enabled()) setTimeout(syncNow, 800);
+  if (enabled() && window.parent === window) setTimeout(syncNow, 800);
 })();

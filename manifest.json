@@ -1,0 +1,10 @@
+{
+  "name": "Caderno de Viagem",
+  "short_name": "Viagens",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#efe9df",
+  "theme_color": "#1f3a3d",
+  "lang": "pt-PT",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

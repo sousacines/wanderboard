@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Caderno de Viagem</title>
+<meta name="theme-color" content="#1f3a3d">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="topbar">
+  <button id="btn-home" class="ghost" title="Todos os quadros">☰</button>
+  <nav id="crumbs"></nav>
+  <div class="spacer"></div>
+  <span id="status" title="Estado de gravação">Guardado</span>
+  <button id="btn-zoom-out" class="ghost" title="Afastar">−</button>
+  <button id="btn-zoom-reset" class="ghost" title="Repor zoom">100%</button>
+  <button id="btn-zoom-in" class="ghost" title="Aproximar">+</button>
+  <button id="btn-menu" class="ghost" title="Mais">⋯</button>
+</header>
+
+<aside id="toolbar" aria-label="Adicionar">
+  <button data-add="note" title="Nota"><span>✎</span>Nota</button>
+  <button data-add="todo" title="Lista de tarefas"><span>☑</span>Tarefas</button>
+  <button data-add="link" title="Link"><span>🔗</span>Link</button>
+  <button data-add="image" title="Imagem"><span>🖼</span>Imagem</button>
+  <button data-add="column" title="Coluna"><span>▥</span>Coluna</button>
+  <button data-add="board" title="Sub-quadro"><span>▣</span>Quadro</button>
+  <button data-tool="arrow" title="Seta: clica num cartão e depois noutro"><span>➝</span>Seta</button>
+</aside>
+
+<main id="viewport">
+  <div id="world">
+    <svg id="arrows"><defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs></svg>
+    <div id="items"></div>
+  </div>
+  <div id="hint"></div>
+</main>
+
+<section id="home" hidden>
+  <div class="home-inner">
+    <h1>Os meus quadros</h1>
+    <div id="board-list"></div>
+    <button id="btn-new-board" class="primary">+ Novo quadro de viagem</button>
+  </div>
+</section>
+
+<div id="menu" class="popover" hidden>
+  <button data-act="sync">Sincronização com o Google Drive…</button>
+  <button data-act="export">Descarregar cópia de segurança (JSON)</button>
+  <button data-act="import">Restaurar cópia de segurança…</button>
+  <button data-act="rename">Mudar nome do quadro</button>
+  <button data-act="delete-board" class="danger">Apagar este quadro</button>
+</div>
+<input type="file" id="file-image" accept="image/*" multiple hidden>
+<input type="file" id="file-backup" accept="application/json,.json" hidden>
+
+<dialog id="sync-dlg">
+  <form method="dialog">
+    <h2>Google Drive</h2>
+    <p id="sync-info"></p>
+    <p class="small">Os quadros ficam numa pasta <b>Caderno de Viagem</b> no teu Drive e sincronizam entre aparelhos. A app só vê os ficheiros que ela própria criou.</p>
+    <label>ID de cliente OAuth da Google<input id="cid" placeholder="123….apps.googleusercontent.com" autocomplete="off"></label>
+    <p class="small">Origem a autorizar na Google Cloud: <code id="origin"></code></p>
+    <div class="row">
+      <button id="sync-off" class="ghost danger">Desligar</button>
+      <span class="spacer"></span>
+      <button id="sync-close" class="ghost">Fechar</button>
+      <button id="sync-connect" class="primary">Ligar ao Drive</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+<script src="sync.js"></script>
+</body>
+</html>

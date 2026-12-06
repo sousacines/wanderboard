@@ -406,3 +406,10 @@ body.at-home #crumbs{visibility:hidden}
 #trips .trip-card{flex:0 0 auto!important}
 #trips .trip-card .tx{flex:none}
 #trips{display:flex;align-items:center;align-self:center}#trips .trip-row{margin:0;overflow:visible}
+/* partilha */
+#share-dlg{max-width:440px}
+#share-dlg label{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted);margin:10px 0}
+#share-dlg input{padding:9px 10px;border:1px solid var(--line);border-radius:8px;font-size:15px}
+.sh-person{display:flex;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+#share-msg.busy:before{content:'';display:inline-block;width:10px;height:10px;margin-right:8px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--ink);animation:spin .8s linear infinite;vertical-align:-1px}
+@keyframes spin{to{transform:rotate(360deg)}}

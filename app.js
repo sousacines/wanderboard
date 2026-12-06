@@ -1326,7 +1326,7 @@ $('#btn-zoom-out').onclick = () => zoomAt(1 / 1.2);
 $('#btn-zoom-reset').onclick = () => { view.z = 1; applyView(); drawArrows(); };
 $('#btn-menu').onclick = e => {
   e.stopPropagation(); const m = $('#menu'), home = state.boards[current]?.kind === 'home';
-  m.querySelectorAll('[data-act=rename],[data-act=dates],[data-act=guide],[data-act=duplicate],[data-act=delete-board],.mh:first-child').forEach(x => x.hidden = home);
+  m.querySelectorAll('[data-act=rename],[data-act=dates],[data-act=guide],[data-act=duplicate],[data-act=share],[data-act=delete-board],.mh:first-child').forEach(x => x.hidden = home);
   m.hidden = !m.hidden;
 };
 document.addEventListener('click', e => { if (!e.target.closest('#menu')) $('#menu').hidden = true; });
@@ -1422,6 +1422,8 @@ $('#menu').addEventListener('click', async e => {
   if (act === 'sync') return window.CadernoSync?.open();
   if (act === 'home') return showHome();
   if (act === 'duplicate' && current) return duplicateBoard(current);
+  if (act === 'share' && current) return window.WanderShare?.open(current);
+  if (act === 'open-shared') { window.WanderShare?.open(null); $('#share-dlg .sh-guest').hidden = false; return; }
   if (act === 'export') {
     const images = {};
     const refs = new Set();

@@ -2,7 +2,7 @@
 <html lang="pt-PT">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://www.googleapis.com https://accounts.google.com/gsi/ https://api.open-meteo.com https://archive-api.open-meteo.com https://open.er-api.com https://nominatim.openstreetmap.org; frame-src https://accounts.google.com/gsi/ https://accounts.google.com https://maps.google.com https://www.google.com; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client https://apis.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style https://apis.google.com https://www.gstatic.com; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://www.googleapis.com https://content.googleapis.com https://apis.google.com https://accounts.google.com/gsi/ https://api.open-meteo.com https://archive-api.open-meteo.com https://open.er-api.com https://nominatim.openstreetmap.org; frame-src https://accounts.google.com/gsi/ https://accounts.google.com https://docs.google.com https://drive.google.com https://content.googleapis.com https://maps.google.com https://www.google.com; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Wanderboard</title>
@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=1796556175">
+<link rel="stylesheet" href="style.css?v=1796557159">
 </head>
 <body>
 <header id="topbar">
@@ -80,10 +80,12 @@
   <button data-act="dates">Datas da viagem…</button>
   <button data-act="guide">Guia por dia</button>
   <button data-act="map">Mapa com todos os locais</button>
+  <button data-act="share">Partilhar quadro…</button>
   <button data-act="duplicate">Duplicar quadro</button>
   <div class="mh">Adicionar</div>
   <button data-act="trip">Novo quadro a partir de um modelo…</button>
   <button data-act="paste">Colar o que copiei</button>
+  <button data-act="open-shared">Abrir quadro partilhado comigo…</button>
   <div class="mh">Dados</div>
   <button data-act="sync">Google Drive (sincronização)…</button>
   <button data-act="export">Descarregar cópia de segurança</button>
@@ -133,15 +135,31 @@
   </div>
   <div class="row"><span class="spacer"></span><button type="button" id="tpl-cancel">Cancelar</button></div>
 </form></dialog>
+<dialog id="share-dlg"><form>
+  <h2>Partilhar</h2>
+  <div class="sh-own">
+    <p class="muted">Só as pessoas que escolheres veem e editam este quadro (e os quadros dentro dele). O resto da tua app continua privado.</p>
+    <div class="sh-people"></div>
+    <label>Email Google da pessoa<input id="share-email" type="email" placeholder="nome@gmail.com" autocomplete="email"></label>
+    <div class="row"><span class="spacer"></span><button id="share-go" class="primary">Partilhar</button></div>
+  </div>
+  <div class="sh-guest" hidden>
+    <p class="muted">Para abrir, entra com a tua conta Google e, na janela que aparece, seleciona <b>os 9 ficheiros</b> da pasta (quadro.json e imagens-1 a 8). Só precisas de fazer isto uma vez.</p>
+    <div class="row"><span class="spacer"></span><button id="share-open" class="primary">Abrir quadro partilhado</button></div>
+  </div>
+  <p id="share-msg" class="muted"></p>
+  <div class="row"><span class="spacer"></span><button id="share-close">Fechar</button></div>
+</form></dialog>
 <section id="guide" hidden></section>
 <section id="bmap" hidden></section>
-<script src="config.js?v=1796556175"></script>
-<script src="app.js?v=1796556175"></script>
-<script src="sync.js?v=1796556175"></script>
+<script src="config.js?v=1796557159"></script>
+<script src="app.js?v=1796557159"></script>
+<script src="sync.js?v=1796557159"></script>
 <link rel="stylesheet" href="lib/leaflet.css">
 <script src="lib/leaflet.js"></script>
-<script src="boardmap.js?v=1796556175"></script>
-<script src="booking.js?v=1796556175"></script>
-<script src="guide.js?v=1796556175"></script>
+<script src="boardmap.js?v=1796557159"></script>
+<script src="booking.js?v=1796557159"></script>
+<script src="share.js?v=1796557159"></script>
+<script src="guide.js?v=1796557159"></script>
 </body>
 </html>

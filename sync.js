@@ -238,6 +238,7 @@
       }
       if (changedLocal && !document.activeElement?.isContentEditable) C.render();
       if (await syncImages(merged) && !document.activeElement?.isContentEditable) C.render();
+      try { await window.WanderShare?.syncAll(); } catch (e) { if (e.message === 'auth') throw e; console.warn('share', e); }
       localStorage.setItem(LS('lastSync'), Date.now());
       C.setStatus('Sincronizado ' + new Date().toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }));
     } catch (e) {
@@ -298,7 +299,9 @@
     document.getElementById('sync-dlg').close(); C.setStatus('Guardado');
   };
   document.getElementById('sync-close').onclick = e => { e.preventDefault(); document.getElementById('sync-dlg').close(); };
-  window.CadernoSync = { open: openSettings, syncNow, merge, fetchImage, redirectLogin };
+  window.CadernoSync = { open: openSettings, syncNow, merge, fetchImage, redirectLogin,
+    // para a partilha de quadros (share.js)
+    drive: { api, uploadNew, createFolder, getToken, haveToken, get token() { return token; }, API, UP, dataUrlToBlob, blobToDataUrl, pool, get rootFolder() { return ids.folder; }, ensureFolders, enabled } };
 
   if (enabled() && window.parent === window) setTimeout(syncNow, 800);
 })();

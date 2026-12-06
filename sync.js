@@ -107,7 +107,7 @@
   function merge(a, b) {
     const out = { version: 1, updatedAt: Math.max(a.updatedAt || 0, b.updatedAt || 0), deleted: {} };
     for (const d of [a.deleted || {}, b.deleted || {}]) for (const [k, t] of Object.entries(d)) out.deleted[k] = Math.max(out.deleted[k] || 0, t);
-    for (const c of ['boards', 'items', 'arrows']) {
+    for (const c of ['boards', 'items', 'arrows', 'tasks']) {
       out[c] = {};
       const all = new Set([...Object.keys(a[c] || {}), ...Object.keys(b[c] || {})]);
       for (const id of all) {
@@ -128,6 +128,7 @@
       if (!col) it.columnId = null; else if (!col.children.includes(it.id)) col.children.push(it.id);
     }
     for (const ar of Object.values(out.arrows)) if (!out.items[ar.from] || !out.items[ar.to]) delete out.arrows[ar.id];
+    for (const t of Object.values(out.tasks)) if (t.boardId && !out.boards[t.boardId]) t.boardId = null;
     for (const bd of Object.values(out.boards)) if (bd.parentId && !out.boards[bd.parentId]) bd.parentId = null;
     // apagar tombstones com mais de 90 dias
     const lim = Date.now() - 90 * 864e5;

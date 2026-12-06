@@ -96,7 +96,7 @@ function emptyState() {
   return {
     version: 1, updatedAt: Date.now(),
     boards: { home: { id: 'home', title: 'Início', kind: 'home', parentId: null, color: '#3b3f45', created: 0 } },
-    items: {}, arrows: {}
+    items: {}, arrows: {}, tasks: {}
   };
 }
 
@@ -119,10 +119,10 @@ function touch() {
 }
 /* marca cada entidade alterada com u (hora) e regista apagados — usado na fusão entre aparelhos */
 let snap = null;
-const COLLS = ['boards', 'items', 'arrows'];
+const COLLS = ['boards', 'items', 'arrows', 'tasks'];
 function snapshot() {
   const m = new Map();
-  for (const c of COLLS) for (const e of Object.values(state[c])) { const { u, ...rest } = e; m.set(c + ':' + e.id, JSON.stringify(rest)); }
+  for (const c of COLLS) for (const e of Object.values(state[c] ||= {})) { const { u, ...rest } = e; m.set(c + ':' + e.id, JSON.stringify(rest)); }
   return m;
 }
 function stamp() {
@@ -1424,6 +1424,7 @@ window.addEventListener('hashchange', () => {
 (async function init() {
   try { state = await dbGet('state'); } catch (e) { console.error(e); }
   if (!state) { state = emptyState(); }
+  state.tasks ||= {};
   stamp(); if (!EMBED) await dbSet('state', state); lastJSON = undoJSON();
   if (ensureHome()) touch();
   const h = location.hash.slice(1);

@@ -64,6 +64,8 @@ const IC = {
   table: '<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 9h18M3 14.5h18M9 4v16M15 4v16"/>',
   arrow: '<path d="M5 19L19 5"/><path d="M10 5h9v9"/>',
   file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
+  color: '<path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.8-1.7 0-1.1-.9-1.4-.9-2.4 0-.9.7-1.6 1.6-1.6H17a4 4 0 0 0 4-4c0-4.6-4-8.3-9-8.3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="14.5" cy="7" r="1"/>',
+  audio: '<path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
   search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
   undo: '<path d="M9 7L4 12l5 5"/><path d="M4 12h11a5 5 0 0 1 0 10h-2"/>',
   redo: '<path d="M15 7l5 5-5 5"/><path d="M20 12H9a5 5 0 0 0 0 10h2"/>',
@@ -195,6 +197,8 @@ function addItem(type, x, y, extra = {}) {
   if (type === 'column') { it.title = ''; it.children = []; it.w = 300; it.color = 'transparent'; }
   if (type === 'table') { it.rows = extra.rows || [['', '', ''], ['', '', ''], ['', '', '']]; it.w = extra.w || 420; }
   if (type === 'map') { it.place = extra.place || ''; it.note = ''; it.w = 300; }
+  if (type === 'color') { it.hex = extra.hex || '#c9a27e'; it.name = extra.name || ''; it.w = 150; it.color = '#ffffff'; }
+  if (type === 'audio') { it.w = 280; it.name = extra.name || 'Nota de voz'; }
   if (type === 'board') {
     it.w = 90;
     const b = { id: uid(), title: extra.title || 'Novo quadro', parentId: current, color: BOARD_COLORS[Object.keys(state.boards).length % BOARD_COLORS.length], created: Date.now() };
@@ -491,6 +495,32 @@ function renderItem(it) {
     else if (it.img) getImage(it.img).then(src => { if (src) { img.src = src; img.onload = drawArrows; } else img.alt = 'Imagem ainda a sincronizar…'; });
     body.appendChild(img);
     body.appendChild(editable('div', esc(it.caption), 'Legenda', e => it.caption = e.textContent, 'cap'));
+  }
+  if (it.type === 'color') {
+    const hex = /^#[0-9a-f]{6}$/i.test(it.hex || '') ? it.hex : '#cccccc';
+    const sw = document.createElement('div'); sw.className = 'swatch'; sw.style.background = hex;
+    const pick = document.createElement('input'); pick.type = 'color'; pick.value = hex; pick.title = 'Mudar a cor';
+    pick.addEventListener('pointerdown', e => e.stopPropagation());
+    pick.oninput = () => { it.hex = pick.value; sw.style.background = pick.value; code.textContent = pick.value.toUpperCase(); touch(); };
+    sw.appendChild(pick);
+    const code = document.createElement('button'); code.className = 'hex'; code.textContent = hex.toUpperCase(); code.title = 'Copiar o código da cor';
+    code.addEventListener('pointerdown', e => e.stopPropagation());
+    code.onclick = () => { navigator.clipboard?.writeText(code.textContent); toast('Copiado: ' + code.textContent); };
+    body.append(sw, editable('div', esc(it.name), 'Nome da cor', e => it.name = e.textContent, 'cname'), code);
+  }
+  if (it.type === 'audio') {
+    const top = document.createElement('div'); top.className = 'ahead'; top.innerHTML = icon('audio');
+    top.appendChild(editable('div', esc(it.name), 'Nome', e => it.name = e.textContent, 'title'));
+    const au = document.createElement('audio'); au.controls = true; au.preload = 'none';
+    au.addEventListener('pointerdown', e => e.stopPropagation());
+    if (it.fileId) getImage(it.fileId).then(d => { if (d && /^data:audio\//.test(d)) au.src = d; });
+    body.append(top, au);
+  }
+  if (it.type === 'image' && (it.img || it.src)) {
+    const pb = document.createElement('button'); pb.className = 'palette-btn'; pb.innerHTML = icon('color') + 'Cores'; pb.title = 'Tirar a paleta de cores desta imagem';
+    pb.addEventListener('pointerdown', e => e.stopPropagation());
+    pb.onclick = () => paletteFrom(it);
+    el.appendChild(pb);
   }
   if (it.type === 'column') {
     body.style.padding = '4px 12px 8px';
@@ -1066,6 +1096,7 @@ document.querySelectorAll('#toolbar [data-add]').forEach(b => b.onclick = async 
   const type = b.dataset.add, p = centerSpot();
   if (type === 'image') return $('#file-image').click();
   if (type === 'board') return openTemplates();
+  if (type === 'audio') return openAudio();
   if (type === 'file') return $('#file-any').click();
   if (type === 'link') {
     const url = prompt('Cola o endereço (URL):'); if (!url) return;
@@ -1121,12 +1152,68 @@ function readImage(file) {
 async function addImages(files, at) {
   let p = at || centerSpot();
   for (const f of files) {
+    if (f.type.startsWith('audio/')) { await addAudio(f, f.name.replace(/\.\w+$/, ''), p); p = { x: p.x + 300, y: p.y }; continue; }
     if (!f.type.startsWith('image/')) continue;
     addItem('image', p.x, p.y, { img: await putImage(await readImage(f)) });
     p = { x: p.x + 300, y: p.y };
   }
   render();
 }
+/* ---------- cores: paleta tirada de uma imagem ---------- */
+async function paletteFrom(it) {
+  const src = it.img ? await getImage(it.img) : it.src; if (!src) return;
+  const im = new Image(); im.src = src; try { await im.decode(); } catch { return toast('Não foi possível ler a imagem'); }
+  const c = document.createElement('canvas'), k = 64 / Math.max(im.width, im.height);
+  c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
+  const g = c.getContext('2d'); g.drawImage(im, 0, 0, c.width, c.height);
+  let px; try { px = g.getImageData(0, 0, c.width, c.height).data; } catch { return toast('Esta imagem não deixa tirar as cores'); }
+  // agrupar cores parecidas e escolher as 5 mais presentes e distintas
+  const bins = new Map();
+  for (let i = 0; i < px.length; i += 4) { if (px[i + 3] < 128) continue;
+    const key = (px[i] >> 4) << 8 | (px[i + 1] >> 4) << 4 | (px[i + 2] >> 4);
+    const b = bins.get(key) || { n: 0, r: 0, g: 0, b: 0 }; b.n++; b.r += px[i]; b.g += px[i + 1]; b.b += px[i + 2]; bins.set(key, b); }
+  const cand = [...bins.values()].map(b => [b.r / b.n, b.g / b.n, b.b / b.n, b.n]).sort((a, b) => b[3] - a[3]);
+  const pick = [];
+  const tot = cand.reduce((s2, c2) => s2 + c2[3], 0);
+  for (const c2 of cand) { if (c2[3] < tot * 0.02) break; if (pick.every(p => Math.hypot(p[0] - c2[0], p[1] - c2[1], p[2] - c2[2]) > 48)) pick.push(c2); if (pick.length === 5) break; }
+  const hex = v => '#' + v.slice(0, 3).map(x => Math.round(x).toString(16).padStart(2, '0')).join('');
+  const col = it.columnId ? state.items[it.columnId] : null, base = col || it;
+  pick.forEach((p, i) => addItem('color', base.x + (base.w || 240) + 30 + i * 165, base.y, { hex: hex(p) }));
+  render(); toast(pick.length + ' cores adicionadas ao lado da imagem');
+}
+/* ---------- áudio: ficheiro ou nota de voz gravada ---------- */
+async function addAudio(blob, name, at) {
+  if (blob.size > 25 * 1048576) return alert('Áudio demasiado grande (máximo 25 MB).');
+  const d = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });
+  const id = 'f' + uid(); imgCache.set(id, d); await dbSet(id, d, 'img');
+  const p = at || centerSpot(); addItem('audio', p.x, p.y, { name, fileId: id }); render();
+}
+let rec = null;
+function openAudio() {
+  const dlg = $('#audio-dlg'), btn = dlg.querySelector('#rec-btn'), st = dlg.querySelector('#rec-status');
+  btn.textContent = 'Gravar'; btn.classList.remove('on'); st.textContent = navigator.mediaDevices?.getUserMedia ? '' : 'Este navegador não permite gravar: escolhe um ficheiro.';
+  btn.disabled = !navigator.mediaDevices?.getUserMedia; dlg.showModal();
+}
+$('#rec-btn').onclick = async e => {
+  e.preventDefault(); const btn = e.target, st = $('#rec-status');
+  if (rec) { rec.stop(); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const chunks = [], t0 = Date.now(); rec = new MediaRecorder(stream);
+    rec.ondataavailable = ev => chunks.push(ev.data);
+    const tick = setInterval(() => { st.textContent = 'A gravar… ' + Math.round((Date.now() - t0) / 1000) + ' s'; }, 500);
+    rec.onstop = async () => {
+      clearInterval(tick); stream.getTracks().forEach(t => t.stop()); rec = null;
+      btn.textContent = 'Gravar'; btn.classList.remove('on'); $('#audio-dlg').close();
+      const when = new Date().toLocaleString('pt-PT', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+      await addAudio(new Blob(chunks, { type: chunks[0]?.type || 'audio/webm' }), 'Nota de voz · ' + when);
+    };
+    rec.start(); btn.textContent = 'Parar e guardar'; btn.classList.add('on');
+  } catch { st.textContent = 'Sem acesso ao microfone.'; }
+};
+$('#audio-file').onclick = e => { e.preventDefault(); $('#file-audio').click(); };
+$('#audio-close').onclick = e => { e.preventDefault(); if (rec) { rec.onstop = null; rec.stop(); rec = null; } $('#audio-dlg').close(); };
+$('#file-audio').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; $('#audio-dlg').close(); if (f) await addAudio(f, f.name.replace(/\.\w+$/, '')); };
 $('#file-image').onchange = e => { addImages([...e.target.files]); e.target.value = ''; };
 $('#file-any').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -1267,7 +1354,7 @@ const sdlg = $('#search-dlg'), sq = $('#search-q'), sres = $('#search-results');
 const plain = h => (h || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
 const norm = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function itemText(i) {
-  return [i.title, i.place, plain(i.html), i.note, i.caption, i.url, i.name, ...(i.tasks || []).map(t => t.text), ...(i.rows || []).flat().map(plain),
+  return [i.hex, i.title, i.place, plain(i.html), i.note, i.caption, i.url, i.name, ...(i.tasks || []).map(t => t.text), ...(i.rows || []).flat().map(plain),
     i.type === 'board' ? state.boards[i.ref]?.title : ''].filter(Boolean).join(' ');
 }
 function pushRecent(id) {

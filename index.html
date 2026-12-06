@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=1796557159">
+<link rel="stylesheet" href="style.css?v=1796557305">
 </head>
 <body>
 <header id="topbar">
@@ -38,6 +38,8 @@
   <button data-tool="arrow" data-ic="arrow" class="xtra" title="Seta: clica num cartão e depois noutro">Seta</button>
   <div class="sepbar"></div>
   <button data-add="image" data-ic="image">Imagem</button>
+  <button data-add="color" data-ic="color" class="xtra">Cor</button>
+  <button data-add="audio" data-ic="audio" class="xtra">Áudio</button>
   <button data-add="file" data-ic="file" class="xtra">Ficheiro</button>
   <button id="tb-paste" data-ic="paste" class="xtra" title="Colar o que copiaste noutra app">Colar</button>
   <button id="tb-more" data-ic="more">Mais</button>
@@ -94,6 +96,7 @@
 </div>
 <input type="file" id="file-image" accept="image/*" multiple hidden>
 <input type="file" id="file-any" hidden>
+<input type="file" id="file-audio" accept="audio/*" hidden>
 <input type="file" id="file-backup" accept="application/json,.json" hidden>
 
 <dialog id="search-dlg">
@@ -135,6 +138,12 @@
   </div>
   <div class="row"><span class="spacer"></span><button type="button" id="tpl-cancel">Cancelar</button></div>
 </form></dialog>
+<dialog id="audio-dlg"><form>
+  <h2>Áudio</h2>
+  <p class="muted">Grava uma nota de voz ou junta um ficheiro de áudio (até 25 MB).</p>
+  <p id="rec-status" class="muted"></p>
+  <div class="row"><button id="audio-file">Escolher ficheiro…</button><span class="spacer"></span><button id="audio-close">Cancelar</button><button id="rec-btn" class="primary">Gravar</button></div>
+</form></dialog>
 <dialog id="share-dlg"><form>
   <h2>Partilhar</h2>
   <div class="sh-own">
@@ -152,14 +161,14 @@
 </form></dialog>
 <section id="guide" hidden></section>
 <section id="bmap" hidden></section>
-<script src="config.js?v=1796557159"></script>
-<script src="app.js?v=1796557159"></script>
-<script src="sync.js?v=1796557159"></script>
+<script src="config.js?v=1796557305"></script>
+<script src="app.js?v=1796557305"></script>
+<script src="sync.js?v=1796557305"></script>
 <link rel="stylesheet" href="lib/leaflet.css">
 <script src="lib/leaflet.js"></script>
-<script src="boardmap.js?v=1796557159"></script>
-<script src="booking.js?v=1796557159"></script>
-<script src="share.js?v=1796557159"></script>
-<script src="guide.js?v=1796557159"></script>
+<script src="boardmap.js?v=1796557305"></script>
+<script src="booking.js?v=1796557305"></script>
+<script src="share.js?v=1796557305"></script>
+<script src="guide.js?v=1796557305"></script>
 </body>
 </html>

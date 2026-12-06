@@ -116,7 +116,7 @@
   /* ---------- formato ---------- */
   const fmtDate = d => d ? `${DOW[d.getDay()]}, ${d.getDate()} de ${MES[d.getMonth()]}` : '';
   const sameDay = (a, b) => a && b && a.toDateString() === b.toDateString();
-  const cleanHTML = h => String(h || '').replace(/<(script|style|iframe)[\s\S]*?<\/\1>/gi, '').replace(/\son\w+="[^"]*"/gi, '');
+  const cleanHTML = h => C.safeHTML(h);   // mesmo filtro de segurança da app
 
   /* ---------- tempo (Open-Meteo, sem chave) ---------- */
   const WX = { 0: '☀️', 1: '🌤️', 2: '⛅', 3: '☁️', 45: '🌫️', 48: '🌫️', 51: '🌦️', 53: '🌦️', 55: '🌧️', 61: '🌦️', 63: '🌧️', 65: '🌧️', 71: '🌨️', 73: '🌨️', 75: '❄️', 80: '🌦️', 81: '🌧️', 82: '⛈️', 95: '⛈️', 96: '⛈️', 99: '⛈️' };
@@ -288,7 +288,7 @@
       prev.innerHTML = `<div class="g-prow"><label>Tipo <select class="p-type">${['Voo', 'Alojamento', 'Transporte', 'Atividade', 'Restaurante', 'Nota'].map(x => `<option ${x === res.type ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
         <label>Dia <select class="p-day">${G.days.map((d, i) => `<option value="${i}" ${i === (di > -1 ? di : G.idx) ? 'selected' : ''}>Dia ${i + 1}${d.date ? ' · ' + d.date.getDate() + ' ' + MES[d.date.getMonth()].slice(0, 3) : ''}</option>`).join('')}</select></label></div>
         ${res.start && di < 0 ? `<div class="g-warn">A data da reserva (${res.start.toLocaleDateString('pt-PT')}) não está no guia. Escolhe o dia acima.</div>` : ''}
-        <div class="g-card g-pcard" contenteditable="true">${res.html}</div>
+        <div class="g-card g-pcard" contenteditable="true">${cleanHTML(res.html)}</div>
         ${dco > -1 && dco !== di ? `<label class="g-chk"><input type="checkbox" class="p-out" checked> Lembrar o check-out no dia ${dco + 1}</label>` : ''}`;
       prev.dataset.out = dco;
     };
@@ -346,7 +346,7 @@
       </section>
       ${m ? `<section class="g-map">${mapHTML(m, opts.noFrame)}</section>` : ''}
       ${rel.length ? `<section class="g-rel"><h3>Do teu quadro</h3>${rel.map(it => { const s = snippet(it); return `
-        <div class="g-card" data-id="${it.id}"><b>${esc(s.head)}</b>${s.body ? `<p>${esc(s.body).replace(/\n/g, '<br>')}</p>` : ''}${it.url ? `<a href="${esc(it.url)}" target="_blank" rel="noopener">${esc(it.url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 50))}</a>` : ''}</div>`; }).join('')}</section>` : ''}`;
+        <div class="g-card" data-id="${esc(it.id)}"><b>${esc(s.head)}</b>${s.body ? `<p>${esc(s.body).replace(/\n/g, '<br>')}</p>` : ''}${it.url && C.safeUrl(it.url) ? `<a href="${esc(C.safeUrl(it.url))}" target="_blank" rel="noopener noreferrer">${esc(it.url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 50))}</a>` : ''}</div>`; }).join('')}</section>` : ''}`;
   }
 
   function draw() {

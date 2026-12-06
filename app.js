@@ -343,7 +343,7 @@ function renderHome() {
 function editable(tag, value, ph, onInput, cls = '') {
   const el = document.createElement(tag);
   el.contentEditable = 'false'; el.dataset.ed = '1'; el.dataset.ph = ph; if (cls) el.className = cls;
-  el.innerHTML = value || '';
+  el.innerHTML = safeHTML(value);
   el.addEventListener('input', () => { onInput(el); touch(); });
   el.addEventListener('pointerdown', e => { if (el.isContentEditable) e.stopPropagation(); });   // a editar: selecionar texto
   el.addEventListener('blur', () => { el.contentEditable = 'false'; });
@@ -375,6 +375,42 @@ function cleanHTML(h) {               // limpa HTML colado: só formatação sim
     }
   })(d.body);
   return d.body.innerHTML;
+}
+/* ---------- segurança: tudo o que vem de fora (Drive, cópias, partilhas, Milanote) passa por aqui ---------- */
+function safeUrl(u, allowData) {
+  const t = String(u || '').trim(); if (!t) return '';
+  if (/^(https?:|mailto:|tel:)/i.test(t)) return t;
+  if (allowData && /^(data:image\/(png|jpe?g|gif|webp|avif);|blob:)/i.test(t)) return t;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(t)) return '';          // javascript:, data:, vbscript:, etc.
+  return 'https://' + t.replace(/^\/+/, '');
+}
+const SAFE_TAGS = /^(B|STRONG|I|EM|U|S|STRIKE|DEL|A|P|BR|UL|OL|LI|H1|H2|H3|H4|HR|BLOCKQUOTE|MARK|SPAN|DIV|CODE|PRE|SUB|SUP|SMALL|FONT)$/;
+const DROP_TAGS = /^(SCRIPT|STYLE|IFRAME|FRAME|OBJECT|EMBED|SVG|MATH|TEMPLATE|NOSCRIPT|LINK|META|BASE|FORM|INPUT|TEXTAREA|SELECT|BUTTON|IMG|VIDEO|AUDIO|SOURCE|PICTURE|CANVAS|TITLE|HEAD)$/;
+const SAFE_CSS = /^(color|background-color|text-align|font-weight|font-style|text-decoration)$/;
+function safeHTML(h) {
+  if (h == null || h === '') return '';
+  h = String(h); if (!/[<&]/.test(h)) return h;
+  const tpl = document.createElement('template'); tpl.innerHTML = h;      // conteúdo de <template> é inerte
+  const d = { body: tpl.content };
+  (function walk(n) {
+    for (const c of [...n.childNodes]) {
+      if (c.nodeType === 1) {
+        if (DROP_TAGS.test(c.tagName)) { c.remove(); continue; }
+        walk(c);
+        if (!SAFE_TAGS.test(c.tagName)) { c.replaceWith(...c.childNodes); continue; }
+        for (const a of [...c.attributes]) {
+          const n2 = a.name.toLowerCase();
+          if (n2 === 'href' && c.tagName === 'A') { const v = safeUrl(a.value); v ? c.setAttribute('href', v) : c.removeAttribute('href'); }
+          else if (n2 === 'style') {
+            const ok = a.value.split(';').map(x => x.trim()).filter(x => { const [k, ...v] = x.split(':'); return k && SAFE_CSS.test(k.trim().toLowerCase()) && !/url\(|expression|[<>\\]/i.test(v.join(':')); });
+            ok.length ? c.setAttribute('style', ok.join(';')) : c.removeAttribute('style');
+          } else if (!(n2 === 'class' && /^[\w\s-]*$/.test(a.value)) && !(c.tagName === 'FONT' && n2 === 'color' && /^#?\w+$/.test(a.value))) c.removeAttribute(a.name);
+        }
+        if (c.tagName === 'A') { c.target = '_blank'; c.rel = 'noopener noreferrer'; }
+      } else if (c.nodeType !== 3) c.remove();
+    }
+  })(d.body);
+  const out = document.createElement('div'); out.append(d.body); return out.innerHTML;
 }
 const esc = s => (s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -423,7 +459,7 @@ function renderItem(it) {
   if (it.type === 'link') {
     body.appendChild(editable('div', esc(it.title), 'Título', e => it.title = e.textContent, 'title'));
     const lk = document.createElement('div'); lk.className = 'lk'; lk.innerHTML = icon('link');
-    const a = document.createElement('a'); a.href = it.url; a.target = '_blank'; a.rel = 'noopener';
+    const a = document.createElement('a'); a.href = safeUrl(it.url) || '#'; a.target = '_blank'; a.rel = 'noopener noreferrer';
     try { a.textContent = new URL(it.url).hostname.replace(/^www\./, ''); } catch { a.textContent = it.url; }
     a.addEventListener('pointerdown', e => e.stopPropagation());
     lk.appendChild(a); body.appendChild(lk);
@@ -494,9 +530,9 @@ function renderItem(it) {
   if (it.type === 'file') {
     const fi = document.createElement('div'); fi.className = 'fic'; fi.textContent = (it.ext || 'fich').slice(0, 4);
     const tx = document.createElement('div');
-    const a = document.createElement('a'); a.textContent = it.name; a.href = it.url || '#'; a.target = '_blank'; a.rel = 'noopener';
+    const a = document.createElement('a'); a.textContent = it.name; a.href = safeUrl(it.url) || '#'; a.target = '_blank'; a.rel = 'noopener noreferrer';
     a.addEventListener('pointerdown', e => e.stopPropagation());
-    if (it.fileId) a.onclick = async e => { e.preventDefault(); const d = await getImage(it.fileId); if (d) { const w = window.open(); w.document.write(`<iframe src="${d}" style="border:0;width:100%;height:100%"></iframe>`); } else window.open(it.url); };
+    if (it.fileId) a.onclick = async e => { e.preventDefault(); const d = await getImage(it.fileId); if (d) openFileData(d, it.name); else if (safeUrl(it.url)) window.open(safeUrl(it.url), '_blank', 'noopener'); };
     const sm = document.createElement('small'); sm.textContent = it.size ? (it.size / 1048576).toFixed(1) + ' MB' : '';
     tx.append(a, sm); body.append(fi, tx);
   }
@@ -653,11 +689,25 @@ function tripTemplate(title, place) {
   return id;
 }
 
+// abre um ficheiro guardado sem nunca o executar com a origem da app (HTML/SVG são descarregados)
+function openFileData(d, name) {
+  const m = /^data:([^;,]*)(;base64)?,(.*)$/s.exec(d); if (!m) return;
+  const bin = m[2] ? atob(m[3]) : decodeURIComponent(m[3]), u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  const viewable = /^(application\/pdf|image\/(png|jpe?g|gif|webp|avif)|text\/plain|audio\/|video\/)/i.test(m[1]);
+  const url = URL.createObjectURL(new Blob([u8], { type: viewable ? m[1] : 'application/octet-stream' }));
+  if (viewable) window.open(url, '_blank', 'noopener');
+  else { const a = document.createElement('a'); a.href = url; a.download = name || 'ficheiro'; a.click(); }
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
 function boardCount(bid) { return countText(itemsOf(bid).filter(i => !i.columnId || state.items[i.columnId]?.type === 'column').filter(i => i.type !== 'column')); }
 function boardIcon(b) {
   const ico = document.createElement('div'); ico.className = 'ico'; ico.style.backgroundColor = b.color;
   if (b.cover) getImage(b.cover).then(src => { if (src) { ico.style.backgroundImage = `url("${src}")`; ico.textContent = ''; } });
-  if (b.iconSvg) { ico.innerHTML = `<span style="width:24px;height:24px;background:#fff;-webkit-mask:url('${b.iconSvg}') center/contain no-repeat;mask:url('${b.iconSvg}') center/contain no-repeat;opacity:.9"></span>`; }
+  if (b.iconSvg && /^(https:|data:image\/)/.test(b.iconSvg)) {
+    const sp = document.createElement('span'), m = `url("${b.iconSvg.replace(/["\\\n]/g, encodeURIComponent)}") center/contain no-repeat`;
+    sp.style.cssText = 'width:24px;height:24px;background:#fff;opacity:.9'; sp.style.webkitMask = m; sp.style.mask = m; ico.append(sp);
+  }
   else if (!b.cover) ico.textContent = (b.title || '?').trim().charAt(0).toUpperCase();
   else ico.textContent = (b.title || '?').trim().charAt(0).toUpperCase();
   return ico;
@@ -1438,7 +1488,7 @@ window.addEventListener('hashchange', () => {
 /* API mínima para módulos seguintes (importador, sincronização, viagens) */
 window.Caderno = {
   get state() { return state; }, set state(s) { state = s; },
-  touch, render: () => render(), homeId, openBoard, showHome, uid, addItem,
+  touch, render: () => render(), homeId, safeHTML, safeUrl, openBoard, showHome, uid, addItem,
   setStatus, resetSnapshot, stamp, putImage, getImage, dbGet, dbSet, dbKeys, imgCache,
   get current() { return current; }, readImage, undo, redo, focusItem, centerSpot, addToInbox, toast,
   resetUndo() { undoStack.length = redoStack.length = 0; lastJSON = undoJSON(); }

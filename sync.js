@@ -44,14 +44,19 @@
   const REDIRECT = location.origin + location.pathname;
   function redirectLogin() {
     sessionStorage.setItem(LS('returnHash'), location.hash);
+    const st = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+    sessionStorage.setItem(LS('oauthState'), st);
     const u = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     u.search = new URLSearchParams({ client_id: clientId(), redirect_uri: REDIRECT, response_type: 'token', scope: SCOPE,
-      include_granted_scopes: 'true', state: 'wb', login_hint: localStorage.getItem(LS('hint')) || '' });
+      include_granted_scopes: 'true', state: st, login_hint: localStorage.getItem(LS('hint')) || '' });
     location.href = u.href;
   }
   (function takeRedirectToken() {
     if (!/access_token=/.test(location.hash)) return;
     const h = new URLSearchParams(location.hash.slice(1));
+    const expected = sessionStorage.getItem(LS('oauthState')); sessionStorage.removeItem(LS('oauthState'));
+    // só aceita um token pedido por esta app neste separador (evita que um link malicioso ligue a app a outra conta)
+    if (!expected || h.get('state') !== expected) { history.replaceState(null, '', location.pathname + location.search); return; }
     token = h.get('access_token'); tokenExp = Date.now() + ((+h.get('expires_in') || 3600) - 60) * 1000;
     localStorage.setItem(LS('sync'), 'on');
     const back = sessionStorage.getItem(LS('returnHash')) || '';

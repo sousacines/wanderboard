@@ -442,3 +442,6 @@ body.ai-open #btn-ai{background:#e7effa;color:var(--accent)}
 #ai-set details{margin-top:8px}#ai-set summary{cursor:pointer;color:var(--accent);font-size:13px}
 #ai-set ol{padding-left:18px}#ai-set li{margin:6px 0}
 @media (max-width:640px){#ai{width:100vw;border-left:0}}
+#ai-set .ai-box{border-top:1px solid var(--line);margin-top:12px;padding-top:4px}
+#ai-set .ai-warn{background:#fdecea;color:var(--danger);padding:8px 10px;border-radius:8px;font-size:13px}
+#ai-set [data-for][hidden]{display:none}

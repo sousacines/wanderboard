@@ -41,11 +41,14 @@
   const haveToken = () => token && Date.now() < tokenExp;
 
   /* Alternativa sem janela pop-up: ir à página da Google e voltar (útil na app instalada no telemóvel) */
+  /* No iPhone, a app instalada no ecrã principal não consegue abrir a janela da Google: usa sempre o redirecionamento.
+     O estado do pedido fica em localStorage porque o sessionStorage pode perder-se ao voltar da Google na app instalada. */
+  const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const REDIRECT = location.origin + location.pathname;
   function redirectLogin() {
-    sessionStorage.setItem(LS('returnHash'), location.hash);
+    localStorage.setItem(LS('returnHash'), location.hash);
     const st = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
-    sessionStorage.setItem(LS('oauthState'), st);
+    localStorage.setItem(LS('oauthState'), JSON.stringify({ st, at: Date.now() }));
     const u = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     u.search = new URLSearchParams({ client_id: clientId(), redirect_uri: REDIRECT, response_type: 'token', scope: SCOPE,
       include_granted_scopes: 'true', state: st, login_hint: localStorage.getItem(LS('hint')) || '' });
@@ -54,12 +57,14 @@
   (function takeRedirectToken() {
     if (!/access_token=/.test(location.hash)) return;
     const h = new URLSearchParams(location.hash.slice(1));
-    const expected = sessionStorage.getItem(LS('oauthState')); sessionStorage.removeItem(LS('oauthState'));
-    // só aceita um token pedido por esta app neste separador (evita que um link malicioso ligue a app a outra conta)
+    let expected = null;
+    try { const o = JSON.parse(localStorage.getItem(LS('oauthState')) || 'null'); if (o && Date.now() - o.at < 15 * 60000) expected = o.st; } catch {}
+    localStorage.removeItem(LS('oauthState'));
+    // só aceita um token pedido por esta app há pouco (evita que um link malicioso ligue a app a outra conta)
     if (!expected || h.get('state') !== expected) { history.replaceState(null, '', location.pathname + location.search); return; }
     token = h.get('access_token'); tokenExp = Date.now() + ((+h.get('expires_in') || 3600) - 60) * 1000;
     localStorage.setItem(LS('sync'), 'on');
-    const back = sessionStorage.getItem(LS('returnHash')) || '';
+    const back = localStorage.getItem(LS('returnHash')) || ''; localStorage.removeItem(LS('returnHash'));
     history.replaceState(null, '', location.pathname + location.search + back);
     if (back) window.dispatchEvent(new HashChangeEvent('hashchange'));
   })();
@@ -213,7 +218,9 @@
     try {
       if (!haveToken()) {
         if (!interactive) { C.setStatus('Toca para sincronizar'); armGesture(); return; }
-        await getToken(false);
+        if (standalone()) { busy = false; return redirectLogin(); }   // app instalada: a janela pop-up não abre
+        try { await getToken(false); }
+        catch (e) { if (/popup/.test(e.message)) { busy = false; return redirectLogin(); } throw e; }
       }
       C.setStatus('A sincronizar…');
       await ensureFolders();
@@ -243,7 +250,7 @@
       C.setStatus('Sincronizado ' + new Date().toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }));
     } catch (e) {
       console.warn('sync', e);
-      if (e.message === 'auth' || /popup|access_denied|interaction/.test(e.message)) { C.setStatus('Toca para sincronizar'); armGesture(); }
+      if (e.message === 'auth' || /popup|access_denied|interaction|consent|login_required/.test(e.message)) { C.setStatus('Toca para sincronizar'); armGesture(); }
       else C.setStatus('Erro na sincronização · guardado neste aparelho');
     } finally {
       busy = false;
@@ -255,12 +262,18 @@
     if (pendingRender && !document.activeElement?.isContentEditable) { pendingRender = false; C.render(); }
   }, 50));
 
-  // os browsers só deixam abrir a janela da Google depois de um toque: aproveitamos o próximo
+  // os browsers só deixam abrir a janela da Google depois de um toque: aproveitamos o próximo.
+  // Na app instalada isso levaria a uma página da Google a meio de outra coisa, por isso aí só o botão "Sincronizar" o faz.
+  // "click" (e não "pointerdown") porque o Safari só deixa abrir janelas a partir de um clique.
   let armed = false;
   function armGesture() {
-    if (armed) return; armed = true;
-    const h = () => { armed = false; document.removeEventListener('pointerdown', h, true); syncNow(true); };
-    document.addEventListener('pointerdown', h, true);
+    if (armed || standalone()) return; armed = true;
+    const h = e => {
+      armed = false; document.removeEventListener('click', h, true);
+      if (e.target.closest?.('#status')) return;           // o próprio botão já trata disto
+      syncNow(true);
+    };
+    document.addEventListener('click', h, true);
   }
 
   let t = null;
@@ -285,7 +298,7 @@
     const dlg = document.getElementById('sync-dlg'), v = dlg.querySelector('#cid').value.trim();
     if (!/\.apps\.googleusercontent\.com$/.test(v)) return alert('Esse não parece um ID de cliente OAuth (termina em .apps.googleusercontent.com).');
     localStorage.setItem(LS('clientId'), v);
-    if (matchMedia('(display-mode: standalone)').matches) return redirectLogin();   // app instalada: sem pop-ups
+    if (standalone()) { localStorage.setItem(LS('sync'), 'on'); return redirectLogin(); }   // app instalada: sem pop-ups   // app instalada: sem pop-ups
     try {
       await getToken(true);
       localStorage.setItem(LS('sync'), 'on'); dlg.close(); syncNow(true);

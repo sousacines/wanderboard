@@ -140,6 +140,8 @@ function resetSnapshot() { snap = snapshot(); }
 const $ = s => document.querySelector(s);
 function setStatus(t) {
   const s = $('#status'); if (!s) return;
+  // não esconder o aviso de que é preciso voltar a ligar ao Drive só porque se gravou uma alteração neste aparelho
+  if (s.classList.contains('need') && /^(Guardado|A guardar)/.test(t)) return;
   const need = /Toca para sincronizar/.test(t);
   s.textContent = need ? 'Sincronizar' : t;
   s.className = need ? 'need' : /Erro/.test(t) ? 'err' : /A sincronizar|A guardar/.test(t) ? 'busy' : /Offline/.test(t) ? 'off' : 'ok';

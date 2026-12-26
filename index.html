@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client https://apis.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style https://apis.google.com https://www.gstatic.com; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://www.googleapis.com https://content.googleapis.com https://apis.google.com https://accounts.google.com/gsi/ https://api.open-meteo.com https://archive-api.open-meteo.com https://open.er-api.com https://nominatim.openstreetmap.org; frame-src https://accounts.google.com/gsi/ https://accounts.google.com https://docs.google.com https://drive.google.com https://content.googleapis.com https://maps.google.com https://www.google.com; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>Wanderboard</title>
 <meta name="theme-color" content="#ffffff">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=1798263000">
+<link rel="stylesheet" href="style.css?v=1798267000">
 </head>
 <body>
 <header id="topbar">
@@ -29,8 +29,9 @@
 </header>
 
 <aside id="toolbar" aria-label="Adicionar">
+  <button id="tb-today" data-ic="cal" title="Roteiro do dia da viagem">Hoje</button>
   <button data-add="note" data-ic="note">Nota</button>
-  <button data-add="link" data-ic="link">Link</button>
+  <button data-add="link" data-ic="link" class="xtra">Link</button>
   <button data-add="todo" data-ic="todo">Tarefas</button>
   <button data-add="board" data-ic="board">Quadro</button>
   <button data-add="column" data-ic="column" class="xtra">Coluna</button>
@@ -177,15 +178,15 @@
 </form></dialog>
 <section id="guide" hidden></section>
 <section id="bmap" hidden></section>
-<script src="config.js?v=1798263000"></script>
-<script src="app.js?v=1798263000"></script>
-<script src="mobile.js?v=1798263000"></script>
-<script src="sync.js?v=1798263000"></script>
+<script src="config.js?v=1798267000"></script>
+<script src="app.js?v=1798267000"></script>
+<script src="mobile.js?v=1798267000"></script>
+<script src="sync.js?v=1798267000"></script>
 <link rel="stylesheet" href="lib/leaflet.css">
 <script src="lib/leaflet.js"></script>
-<script src="boardmap.js?v=1798263000"></script>
-<script src="booking.js?v=1798263000"></script>
-<script src="share.js?v=1798263000"></script>
-<script src="guide.js?v=1798263000"></script>
+<script src="boardmap.js?v=1798267000"></script>
+<script src="booking.js?v=1798267000"></script>
+<script src="share.js?v=1798267000"></script>
+<script src="guide.js?v=1798267000"></script>
 </body>
 </html>

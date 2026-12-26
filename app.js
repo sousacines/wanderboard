@@ -203,6 +203,16 @@ function adopt(next) {
   state = next; resetSnapshot();
 }
 const $ = s => document.querySelector(s);
+// progresso das imagens: só um pormenor do estado, porque as notas já estão sincronizadas
+function imageProgress(done, total) {
+  const s = $('#status'); if (!s || !/^Sincronizado/.test(s.textContent)) return;
+  s.textContent = s.textContent.replace(/ · imagens.*/, '') + (total ? ` · imagens ${done}/${total}` : ''); s.title = s.textContent;
+}
+// uma imagem acabou de chegar: pô-la no sítio sem redesenhar o quadro
+function showImage(id, src) {
+  document.querySelectorAll('[data-img="' + CSS.escape(id) + '"]').forEach(img => { if (!img.getAttribute('src')) { img.onload = drawArrows; img.src = src; } });
+  document.querySelectorAll('[data-cover="' + CSS.escape(id) + '"]').forEach(ico => { if (!ico.style.backgroundImage) { ico.style.backgroundImage = `url("${src}")`; ico.textContent = ''; } });
+}
 function setStatus(t) {
   const s = $('#status'); if (!s) return;
   // não esconder o aviso de que é preciso voltar a ligar ao Drive só porque se gravou uma alteração neste aparelho
@@ -314,11 +324,25 @@ function openBoard(id) {
     if (its.length) { const mx = Math.min(...its.map(i => i.x)), my = Math.min(...its.map(i => i.y)); view = { x: (small ? 12 : 40) - mx * z, y: 60 - my * z, z }; }
     else view.z = z;
   }
+  if (!listMode()) ensureVisible();
   $('#home').hidden = true; $('#board-title').hidden = false;
   location.hash = state.boards[id]?.kind === 'home' ? '' : id;
   pushRecent(id);
   render();
   if (listMode()) $('#viewport').scrollTop = scrollPos.get(id) || 0;
+}
+/* se a posição guardada mostra uma zona vazia, enquadrar os cartões */
+function ensureVisible() {
+  const its = itemsOf(current).filter(i => !i.columnId); if (!its.length) return;
+  const vp = $('#viewport'), W = vp.clientWidth, H = vp.clientHeight, top = 60;
+  const seen = its.some(i => { const x = i.x * view.z + view.x, y = i.y * view.z + view.y; return x < W - 30 && x + i.w * view.z > 30 && y < H - 30 && y + guessHeight(i) * view.z > top; });
+  if (seen) return;
+  const x0 = Math.min(...its.map(i => i.x)), x1 = Math.max(...its.map(i => i.x + i.w)), y0 = Math.min(...its.map(i => i.y));
+  const z = Math.min(1, Math.max(0.35, (W - 24) / (x1 - x0)));
+  // começar no cartão mais acima, para nunca abrir num canto vazio
+  const first = its.reduce((a, b) => b.y < a.y || (b.y === a.y && b.x < a.x) ? b : a);
+  const x = (first.x + first.w - x0) * z + 12 <= W ? x0 : first.x;
+  view = { x: 12 - x * z, y: top - y0 * z, z };
 }
 function showHome() { openBoard(homeId()); }
 function applyView() {
@@ -326,7 +350,7 @@ function applyView() {
   $('#btn-zoom-reset').textContent = Math.round(view.z * 100) + '%';
   $('#viewport').style.backgroundPosition = `${view.x}px ${view.y}px`;
   $('#viewport').style.backgroundSize = `${22 * view.z}px ${22 * view.z}px`;
-  if (current) { clearTimeout(applyView.t); const id = current, v = { ...view }; applyView.t = setTimeout(() => localStorage.setItem('wanderboard.view.' + id, JSON.stringify(v)), 300); }
+  if (current && !listMode()) { clearTimeout(applyView.t); const id = current, v = { ...view }; applyView.t = setTimeout(() => localStorage.setItem('wanderboard.view.' + id, JSON.stringify(v)), 300); }
 }
 function toWorld(cx, cy) {
   const r = $('#viewport').getBoundingClientRect();
@@ -538,7 +562,7 @@ function lazyImage(img, id) {
 }
 function renderItem(it) {
   const el = document.createElement('div');
-  el.className = `item ${it.type}` + (sel.has(it.id) ? ' sel' : '') + (it.type === 'board' && !it.columnId ? ' tile' : '');
+  el.className = `item ${it.type}` + (sel.has(it.id) ? ' sel' : '') + (it.type === 'board' && (!it.columnId || listMode()) ? ' tile' : '');
   el.dataset.id = it.id;
   el.style.left = it.x + 'px'; el.style.top = it.y + 'px'; el.style.width = it.w + 'px';
   if (it.type !== 'column' && it.type !== 'board') el.style.background = it.color;
@@ -851,6 +875,7 @@ function openFileData(d, name) {
 function boardCount(bid) { return countText(itemsOf(bid).filter(i => !i.columnId || state.items[i.columnId]?.type === 'column').filter(i => i.type !== 'column')); }
 function boardIcon(b) {
   const ico = document.createElement('div'); ico.className = 'ico'; ico.style.backgroundColor = b.color;
+  if (b.cover) ico.dataset.cover = b.cover;
   if (b.cover) getImage(b.cover).then(src => { if (src) { ico.style.backgroundImage = `url("${src}")`; ico.textContent = ''; } });
   if (b.iconSvg && /^(https:|data:image\/)/.test(b.iconSvg)) {
     const sp = document.createElement('span'), m = `url("${b.iconSvg.replace(/["\\\n]/g, encodeURIComponent)}") center/contain no-repeat`;
@@ -1456,7 +1481,7 @@ window.visualViewport?.addEventListener('resize', placeFmt);
 window.visualViewport?.addEventListener('scroll', placeFmt);
 // a escrever no telemóvel: a barra de baixo sai para dar espaço ao texto
 const markTyping = () => document.body.classList.toggle('typing', isPhone() && !!document.activeElement?.isContentEditable);
-document.addEventListener('focusin', markTyping); document.addEventListener('focusout', () => setTimeout(markTyping, 0));
+document.addEventListener('focusin', markTyping); document.addEventListener('focusout', () => setTimeout(() => { markTyping(); if (isPhone() && !document.body.classList.contains('typing')) scrollTo(0, 0); }, 60));   // o iPhone deixa a página deslocada depois do teclado
 // telemóvel: ao escrever, puxar o cartão para cima para não ficar escondido pelo teclado
 document.addEventListener('focusin', e => {
   if (!isPhone() || !e.target.isContentEditable) return;
@@ -1719,7 +1744,7 @@ window.addEventListener('hashchange', () => {
 window.Caderno = {
   get state() { return state; }, set state(s) { state = s; },
   touch, render: () => render(), homeId, safeHTML, safeUrl, openBoard, showHome, uid, addItem,
-  setStatus, resetSnapshot, stamp, adopt, putImage, getImage, dbGet, dbSet, dbKeys, imgCache,
+  setStatus, imageProgress, showImage, resetSnapshot, stamp, adopt, putImage, getImage, dbGet, dbSet, dbKeys, imgCache,
   get current() { return current; }, readImage, undo, redo, focusItem, centerSpot, addToInbox, toast,
   resetUndo() { undoStack.length = redoStack.length = 0; }
 };

@@ -59,7 +59,7 @@
     if (!picking) return;
     picking = false; document.body.classList.remove('picking'); sel.clear(); paintSel();
   }
-  function toggle(id) { select({ kind: 'item', id }, true); paintBar(); }
+  function toggle(id) { select({ kind: 'item', id }, true); if (!sel.size) return stopPicking(); paintBar(); }      // sem nada escolhido, volta o menu de baixo
   bar.addEventListener('click', e => {
     const a = e.target.dataset.s; if (!a) return;
     if (a === 'done') return stopPicking();
@@ -114,6 +114,20 @@
     stopPicking(); touch(); render(); toast(`Movido para "${state.boards[bid].title}"`);
   }
 
+  // sem ampliar a página toda: escondia o topo e cortava o menu. No quadro livre, beliscar aproxima o quadro.
+  for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, e => e.preventDefault(), { passive: false });
+
+  /* ---------- Hoje: roteiro do dia, sem precisar de internet ---------- */
+  function openToday() {
+    const W = window.WanderGuide, now = new Date(); now.setHours(12, 0, 0, 0);
+    const trips = Object.values(state.boards).map(b => ({ b, r: W?.tripRange(b.id) })).filter(t => t.r && t.r.end >= now).sort((a, b) => a.r.start - b.r.start);
+    const on = trips.filter(t => t.r.start <= now).pop(), t = on || trips[0];
+    if (!t) return toast('Ainda não há viagens com datas. Abre um quadro e escolhe "Datas da viagem" no menu ⋯');
+    openBoard(t.b.id); W.open(on ? undefined : 0);
+    if (!on) { const n = Math.round((t.r.start - now) / 864e5); toast(`${t.b.title}: ${n === 1 ? 'começa amanhã' : `faltam ${n} dias`}`); }
+  }
+  $('#tb-today').onclick = openToday;
+
   /* ---------- guardar offline ---------- */
   function refsOf(root) {
     const set = window.WanderShare.subtree(root), out = new Set();
@@ -143,5 +157,5 @@
     if (a === 'm-pick') startPicking(); if (a === 'm-offline') saveOffline();
   });
 
-  window.WanderMobile = { startPicking, stopPicking, toggle, saveOffline };
+  window.WanderMobile = { startPicking, stopPicking, toggle, saveOffline, openToday };
 })();

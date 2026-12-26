@@ -458,7 +458,7 @@ body.at-home #crumbs{visibility:hidden}
   .popover{max-height:calc(100dvh - 70px);overflow-y:auto}
   .popover button{min-height:44px}
 
-  body.list #viewport{overflow-y:auto;overflow-x:hidden;touch-action:manipulation;background-image:none;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+  body.list #viewport{overflow-y:auto;overflow-x:hidden;touch-action:pan-x pan-y;background-image:none;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
   body.list.typing #viewport{bottom:0}
   body.list #world{position:static;transform:none}
   body.list #arrows{display:none}
@@ -508,3 +508,28 @@ body.at-home #crumbs{visibility:hidden}
 @media (max-width:640px),(pointer:coarse) and (max-height:500px){#crumbs{flex:1 1 0;min-width:72px}#topbar .spacer{display:none}body.at-home #topbar .spacer{display:block}}
 /* as setas só existem no quadro livre */
 body.list #toolbar [data-tool=arrow]{display:none!important}
+
+/* ---------- lista mais compacta (v26) ---------- */
+@media (max-width:640px),(pointer:coarse) and (max-height:500px){
+  html,body{touch-action:pan-x pan-y}
+  #board-title{height:44px}
+  body.list #items{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:54px 10px 80px}
+  body.list .item .body{padding:9px 12px}
+  body.list .item.image .body,body.list .item.table .body,body.list .item.color .body{padding:0}
+  body.list .item [contenteditable]{font-size:15px;line-height:1.4}
+  body.list .item .title{font-size:15px}
+  body.list .rt h1{font-size:19px}body.list .rt h2{font-size:17px}body.list .rt h3{font-size:15px}
+  body.list .item.table table{font-size:14px}
+  body.list .item.table td{padding:7px 9px}
+  body.list .item.todo li{min-height:38px}
+  body.list .item.todo input{width:22px;height:22px}
+  body.list .item.todo .add-task{min-height:38px;font-size:14px}
+  body.list .item.board.tile{gap:4px;padding:4px 0}
+  body.list .item.board.tile .ico{width:56px;height:56px;border-radius:12px;font-size:20px}
+  body.list .item.board.tile .title{font-size:11.5px;line-height:1.25;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+  body.list .item.board.tile .count{font-size:10.5px;margin-top:0}
+  body.list .item.column>.body{padding:12px 12px 0!important}
+  body.list .item.column .colitems{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:8px}
+  body.list .item.column .colitems>.item{grid-column:1/-1;min-width:0}
+  body.list .item.column .colitems>.item.tile{grid-column:auto}
+}

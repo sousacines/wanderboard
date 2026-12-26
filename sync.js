@@ -31,7 +31,7 @@
         client_id: clientId(), scope: SCOPE,
         callback: r => {
           if (r.error) return rej(new Error(r.error));
-          token = r.access_token; tokenExp = Date.now() + (r.expires_in - 60) * 1000; res(token);
+          token = r.access_token; tokenExp = Date.now() + (r.expires_in - 60) * 1000; keepToken(); res(token);
         },
         error_callback: e => rej(new Error(e.type || 'popup'))
       });
@@ -39,6 +39,10 @@
     });
   }
   const haveToken = () => token && Date.now() < tokenExp;
+  // o acesso dura 1 hora: fica guardado neste aparelho para não pedir login sempre que o iPhone fecha a app
+  const keepToken = () => localStorage.setItem(LS('token'), JSON.stringify({ t: token, exp: tokenExp }));
+  const dropToken = () => { token = null; tokenExp = 0; localStorage.removeItem(LS('token')); };
+  try { const k = JSON.parse(localStorage.getItem(LS('token'))); if (k?.t && k.exp > Date.now() && enabled()) { token = k.t; tokenExp = k.exp; } } catch {}
 
   /* Alternativa sem janela pop-up: ir à página da Google e voltar (útil na app instalada no telemóvel) */
   /* No iPhone, a app instalada no ecrã principal não consegue abrir a janela da Google: usa sempre o redirecionamento.
@@ -64,7 +68,7 @@
     localStorage.removeItem(LS('oauthState'));
     // só aceita um token pedido por esta app há pouco (evita que um link malicioso ligue a app a outra conta)
     if (!expected || h.get('state') !== expected) { history.replaceState(null, '', location.pathname + location.search); return; }
-    token = h.get('access_token'); tokenExp = Date.now() + ((+h.get('expires_in') || 3600) - 60) * 1000;
+    token = h.get('access_token'); tokenExp = Date.now() + ((+h.get('expires_in') || 3600) - 60) * 1000; keepToken();
     localStorage.setItem(LS('sync'), 'on');
     const back = localStorage.getItem(LS('returnHash')) || ''; localStorage.removeItem(LS('returnHash'));
     history.replaceState(null, '', location.pathname + location.search + back);
@@ -72,8 +76,14 @@
   })();
 
   async function api(url, opt = {}) {
-    const r = await fetch(url, { ...opt, headers: { Authorization: 'Bearer ' + token, ...(opt.headers || {}) } });
-    if (r.status === 401) { token = null; throw new Error('auth'); }
+    // sem limite de tempo, um pedido perdido quando o telemóvel adormece deixava a sincronização presa para sempre
+    const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 60000);
+    let r;
+    try {
+      r = await fetch(url, { ...opt, signal: ac.signal, headers: { Authorization: 'Bearer ' + token, ...(opt.headers || {}) } });
+      if (r.ok) { const body = await r.blob(); r = new Response(body, { status: 200, headers: { 'Content-Type': body.type } }); }   // o corpo também conta para o limite
+    } finally { clearTimeout(timer); }
+    if (r.status === 401) { dropToken(); throw new Error('auth'); }
     if (!r.ok) throw new Error('Drive ' + r.status + ' ' + (await r.text()).slice(0, 200));
     return r;
   }
@@ -98,7 +108,7 @@
   async function ensureFolders() {
     if (ids.folder) {
       try { await api(`${API}/files/${ids.folder}?fields=id,trashed`).then(r => r.json()).then(f => { if (f.trashed) throw 0; }); }
-      catch (e) { if (e.message === 'auth') throw e; ids = {}; }
+      catch (e) { if (e !== 0 && !/^Drive 404/.test(e.message)) throw e; ids = {}; }
     }
     if (!ids.folder) {
       const f = await findOne(`name='Wanderboard' and mimeType='application/vnd.google-apps.folder'`);
@@ -217,18 +227,18 @@
     let k = 0; const run = async () => { while (k < list.length) { const x = list[k++]; await fn(x); } };
     await Promise.all(Array.from({ length: Math.min(n, list.length) }, run));
   }
-  const inflight = new Map();
-  async function download(id) {
+  const inflight = new Map(), wanted = new Set();          // wanted: imagens no ecrã que ainda não chegaram, passam à frente
+  async function download(id, keep = true) {
     if (inflight.has(id)) return inflight.get(id);
     const p = (async () => {
       const b = await (await api(`${API}/files/${remoteImgs.get(id)}?alt=media`)).blob();
-      const d = await blobToDataUrl(b); C.imgCache.set(id, d); await C.dbSet(id, d, 'img'); return d;
+      const d = await blobToDataUrl(b); if (keep) C.imgCache.set(id, d); await C.dbSet(id, d, 'img'); return d;
     })();
     inflight.set(id, p); try { return await p; } finally { inflight.delete(id); }
   }
   // pedido imediato de uma imagem que está a ser mostrada e ainda não chegou
   async function fetchImage(id) {
-    if (!haveToken() || !remoteImgs?.has(id)) return null;
+    if (!haveToken() || !remoteImgs?.has(id)) { wanted.add(id); return null; }
     try { return await download(id); } catch { return null; }
   }
   // trazer já as imagens e ficheiros de um quadro ("Guardar offline"); devolve quantas ficaram a faltar
@@ -243,27 +253,51 @@
     });
     return missing;
   }
-  async function syncImages(state) { // devolve quantas imagens foram recebidas
-    const used = imageRefs(state);
-    const local = new Set(await C.dbKeys('img'));
-    // voltar a listar o Drive se faltam imagens que outro aparelho pode já ter enviado
-    const missing = remoteImgs && [...used].some(id => !local.has(id) && !remoteImgs.has(id));
-    if (!remoteImgs || (missing && Date.now() - listedAt > 120000)) { remoteImgs = await listRemoteImgs(); listedAt = Date.now(); }
-    const up = [...used].filter(id => local.has(id) && !remoteImgs.has(id));
-    const down = [...used].filter(id => !local.has(id) && remoteImgs.has(id));
-    let done = 0, got = 0, lastRender = Date.now();
-    const total = up.length + down.length;
-    const tick = () => { done++; if (total > 20 && done % 10 === 0) C.setStatus(`A sincronizar imagens ${done}/${total}…`); };
-    await pool(up, 6, async id => {
-      const d = await C.getImage(id); if (!d) return tick();
-      const blob = dataUrlToBlob(d);
-      remoteImgs.set(id, await uploadNew(id + '.' + extOf(blob.type), ids.imgFolder, blob)); tick();
-    });
-    await pool(down, 6, async id => {
-      await download(id); got++; tick();
-      if (Date.now() - lastRender > 4000 && !document.activeElement?.isContentEditable) { lastRender = Date.now(); C.render(); }
-    });
-    return got;
+  /* primeiro as capas, depois as viagens a decorrer ou próximas, os quadros recentes e por fim o resto */
+  function byPriority(list, state) {
+    const rank = new Map(), put = (id, n) => { if (id && !(rank.get(id) <= n)) rank.set(id, n); };
+    for (const b of Object.values(state.boards)) put(b.cover, 0);
+    const near = new Set(), W = window.WanderGuide, now = Date.now();
+    for (const b of Object.values(state.boards)) {
+      let t = null; try { t = W?.tripRange(b.id); } catch {}
+      if (t && t.end >= now - 864e5 && t.start <= now + 60 * 864e5) window.WanderShare?.subtree(b.id).forEach(x => near.add(x));
+    }
+    let rec = []; try { rec = JSON.parse(localStorage.getItem('wanderboard.recent')) || []; } catch {}
+    for (const i of Object.values(state.items)) { const n = near.has(i.boardId) ? 1 : rec.includes(i.boardId) ? 2 : 3; put(i.img, n); put(i.fileId, n); }
+    return list.sort((a, b) => (rank.get(a) ?? 3) - (rank.get(b) ?? 3));
+  }
+  /* imagens em segundo plano: nunca atrasam as notas nem redesenham o quadro */
+  let imgBusy = false;
+  async function syncImages() {
+    if (imgBusy || !haveToken()) return; imgBusy = true;
+    try {
+      const state = C.state, used = imageRefs(state), local = new Set(await C.dbKeys('img'));
+      // voltar a listar o Drive se faltam imagens que outro aparelho pode já ter enviado
+      const missing = remoteImgs && [...used].some(id => !local.has(id) && !remoteImgs.has(id));
+      if (!remoteImgs || (missing && Date.now() - listedAt > 120000)) { remoteImgs = await listRemoteImgs(); listedAt = Date.now(); }
+      const up = [...used].filter(id => local.has(id) && !remoteImgs.has(id));
+      const down = byPriority([...used].filter(id => !local.has(id) && remoteImgs.has(id)), state), left = new Set(down);
+      const total = up.length + down.length; let done = 0, fails = 0;
+      const each = fn => async id => {
+        if (fails > 8 || !haveToken() || document.hidden || !navigator.onLine) return;       // continua na próxima ronda
+        try { await fn(id); fails = 0; } catch (e) { if (e.message === 'auth') return; fails++; console.warn('imagem', id, e); await new Promise(r => setTimeout(r, 1000 * fails)); return; }
+        done++; if (total > 20 && done % 10 === 0) C.imageProgress(done, total);
+      };
+      await pool(up, 3, each(async id => {
+        const d = await C.getImage(id); if (!d) return;
+        const blob = dataUrlToBlob(d);
+        remoteImgs.set(id, await uploadNew(id + '.' + extOf(blob.type), ids.imgFolder, blob));
+      }));
+      await pool(down, 4, each(async next => {
+        let id = next; for (const w of wanted) { wanted.delete(w); if (left.has(w)) { id = w; break; } }
+        if (id !== next) down.push(next);                       // a que ficou para trás vai para o fim da fila
+        if (!left.has(id)) return;
+        left.delete(id);
+        try { C.showImage(id, await download(id, false)); } catch (e) { left.add(id); throw e; }
+      }));
+      C.imageProgress(0, 0);
+    } catch (e) { console.warn('imagens', e); if (e.message === 'auth') C.setStatus('Toca para sincronizar'); }
+    finally { imgBusy = false; }
   }
 
   /* ---------- ciclo de sincronização ---------- */
@@ -284,7 +318,7 @@
       let remote = null;
       if (ids.data) {
         try { remote = await (await api(`${API}/files/${ids.data}?alt=media`)).json(); }
-        catch (e) { if (e.message === 'auth') throw e; ids.data = null; saveIds(); }
+        catch (e) { if (!/^Drive 404/.test(e.message)) throw e; ids.data = null; saveIds(); }   // só se o ficheiro já não existir: uma falha de rede não pode criar outro
       }
       const base = remote && await C.dbGet('syncBase');   // como estava da última vez que este aparelho e o Drive ficaram iguais
       C.stamp();                                    // marcar edições locais pendentes
@@ -303,10 +337,10 @@
         else { ids.data = await uploadNew('wanderboard.json', ids.folder, blob); saveIds(); }
       }
       if (!base || mergedStr !== remoteStr || changedLocal) await C.dbSet('syncBase', JSON.parse(mergedStr));
-      if (await syncImages(merged) && !document.activeElement?.isContentEditable) C.render();
       try { await window.WanderShare?.syncAll(); } catch (e) { if (e.message === 'auth') throw e; console.warn('share', e); }
       localStorage.setItem(LS('lastSync'), Date.now());
       C.setStatus('Sincronizado ' + new Date().toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }));
+      syncImages();
     } catch (e) {
       console.warn('sync', e);
       if (e.message === 'auth' || /popup|access_denied|interaction|consent|login_required/.test(e.message)) { C.setStatus('Toca para sincronizar'); armGesture(); }
@@ -367,7 +401,7 @@
     }
   };
   document.getElementById('sync-off').onclick = e => {
-    e.preventDefault(); localStorage.setItem(LS('sync'), 'off'); token = null;
+    e.preventDefault(); localStorage.setItem(LS('sync'), 'off'); dropToken();
     document.getElementById('sync-dlg').close(); C.setStatus('Guardado');
   };
   document.getElementById('sync-close').onclick = e => { e.preventDefault(); document.getElementById('sync-dlg').close(); };

@@ -120,9 +120,11 @@
   }
 
   // as palavras próprias de um nome estão todas no outro? (sem contar "museu", "templo" nem o nome da cidade)
+  const SIDE = /^(north|south|east|west|upper|lower|new|norte|sul|este|leste|oeste|nova|novo)$/;
   function sameName(a, b, towns = new Set()) {
     const own = n => norm(n).split(' ').filter(w => (w.length > 1 || /\p{Script=Han}/u.test(w)) && !JOIN.has(w) && !TYPE.test(w) && !towns.has(w)), A = own(a), B = own(b);
     if (!A.length || !B.length) return false; const [s, l] = A.length <= B.length ? [A, B] : [B, A], hit = s.filter(w => l.includes(w)).length;
+    if (l.some(w => !s.includes(w) && SIDE.test(w))) return false;             // The Bund e North Bund são dois sítios
     return hit === s.length && hit / l.length >= .5;
   }
 
@@ -215,7 +217,7 @@
   function chooseRoute(Z, days, { from = 0, to = 0, want = {} } = {}) {
     const D = days.length, cum = [0], stop = Date.now() + 900; days.forEach((d, i) => cum.push(cum[i] + d.cap));
     const V = Z.map(z => { let t = 0, v = 0, n = 0; return z.list.slice().sort((a, b) => worth(b) / (b.dur + 25) - worth(a) / (a.dur + 25) || a.dur - b.dur).sort((a, b) => !!b.must - !!a.must).map(p => ({ t: t += p.dur + 25, v: v += worth(p), n: ++n })); });
-    const gain = (z, m) => { let r = { t: 0, v: 0, n: 0 }; for (const x of V[z]) { if (x.t > m + 30) break; r = x; } return { n: r.n, v: r.v - Math.max(0, (m - r.t) / 540 - .5) * .8 }; };        // dias sem nada para ver também custam
+    const gain = (z, m) => { let r = { t: 0, v: 0, n: 0 }; for (const x of V[z]) { if (x.t > m + 30) break; r = x; } return { n: r.n, v: r.v - idle(Math.max(0, (m - r.t) / 540 - .5)) }; }, idle = x => x * .8 + x * x * .12;        // dias sem nada para ver também custam
     const H = Z.map(a => Z.map(b => hop(a.ll, b.ll).min)), memo = new Map(), round = from === to;
     // melhor divisão dos dias por esta sequência de cidades
     function split(seq) {
@@ -403,7 +405,12 @@
   function timeline(list, win, from, food = p => p.kind === 'comer') {
     const rows = []; let t = win.start, prev = from, lunch = !win.lunch || list.some(food);
     for (const p of list) {
-      const l = prev && p.ll ? leg(prev, p.ll) : null;
+      const l = prev && p.ll ? leg(prev, p.ll) : null, fix = mins(p.time);
+      if (fix != null) {                                                          // hora marcada: o que vem antes ajusta-se a ela
+        const go = l && l.km > .05 ? l.min : 0; if (!rows.length) { t = fix - go; if (t > 840) lunch = true; } else if (!lunch && t <= 900 && fix - go >= Math.max(t, 735) + 45) { const a = Math.max(t, 735); rows.push({ type: 'lunch', at: a, until: a + 60 }); lunch = true; t = a + 60; }
+        if (go) rows.push({ type: 'leg', ...l, from: prev, to: p.ll }); t = rows.some(r => r.type === 'stop') ? Math.max(t + go, fix) : fix;
+        rows.push({ type: 'stop', p, at: t, until: t + p.dur }); t += p.dur; prev = p.ll || prev; continue;
+      }
       if (!lunch && t >= 735) { rows.push({ type: 'lunch', at: t, until: t + 60 }); t += 60; lunch = true; }
       if (l && l.km > .05) { rows.push({ type: 'leg', ...l, from: prev, to: p.ll }); t += l.min; }
       t = Math.ceil(t / 5) * 5;

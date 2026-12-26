@@ -25,7 +25,7 @@
   const windows = b => {
     const ds = X.dayWindows(tripOf(b), new Date()), rt = b.tripRoute; if (!rt) return ds;
     const less = (d, start, end) => { const lunch = start < 750 && end > 840 ? 60 : 0, cap = end - start - lunch; return { ...d, start, end, lunch, cap: cap < 45 ? 0 : cap }; };
-    for (const s of rt.stops) if (s.min) { const i = ds.findIndex(d => d.date === s.from); if (i >= 0) ds[i] = { ...less(ds[i], ds[i].start + s.min, Math.max(ds[i].end, Math.min(1290, ds[i].start + s.min))), move: s }; }
+    for (const s of rt.stops) if (s.min && s.eve) { const d = ds.find(d => d.date === s.from); if (d) d.move = s; } else if (s.min) { const i = ds.findIndex(d => d.date === s.from); if (i >= 0) ds[i] = { ...less(ds[i], ds[i].start + s.min, Math.max(ds[i].end, Math.min(1290, ds[i].start + s.min))), move: s }; }
     if (rt.back && ds.length) { const i = ds.length - 1; ds[i] = { ...less(ds[i], ds[i].start, ds[i].end - rt.back), back: rt.back }; }
     return ds;
   };
@@ -63,7 +63,9 @@
     if (!X.dayWindows(tripOf(b), new Date()).some(d => d.date >= td)) return null;
     const put = (list, days, home) => { const use = covered(list), res = X.optimise(use, days, { home, force });
       for (const p of list) { const r = res.get(p.id) || { day: null, ord: 0 }; if ((p.day || null) !== r.day || p.ord !== r.ord) { p.day = r.day; p.ord = r.ord; } if (!r.day) { if (use.includes(p)) left++; p.lock = false; } } };
-    if (!wide(b, ps)) { delete b.tripRoute; put(ps, windows(b).filter(d => d.date >= td), b.tripStay?.ll || null); return { left, n: ps.length, out: 0 }; }
+    if (!b.tripFixed && !wide(b, ps)) { delete b.tripRoute; put(ps, windows(b).filter(d => d.date >= td), b.tripStay?.ll || null); return { left, n: ps.length, out: 0 }; }
+
+    if (b.tripFixed && b.tripRoute) return planFixed(b, all, td, force);
 
     // várias cidades: primeiro escolher por onde se passa e quantos dias, depois encher os dias de cada cidade
     const old = b.tripRoute, days = X.dayWindows(tripOf(b), new Date()).filter(d => d.date >= td), last = days[days.length - 1].date;
@@ -101,6 +103,27 @@
     let out = 0; for (const p of ps) if (!seen.has(p.id)) { if (p.day) p.day = null; p.lock = false; out++; }
     nameZones(b.id); return { left, n: ps.length, out, cities: stops.length };
   }
+  /* roteiro que veio feito num ficheiro (b.tripFixed): as cidades e os dias marcados não mudam.
+     Só se encaixam os lugares que entraram depois ou que ficaram por visitar; os que o roteiro deixou de fora (`off`) ficam em Rota. */
+  function planFixed(b, all, td, force) {
+    const rt = b.tripRoute, ps = all.filter(p => !p.out && !p.abroad), Z = X.zones(ps.map(p => ({ id: p.id, ll: p.ll, kind: p.kind, name: p.name })), rt.stops.map(s => ({ name: s.name, ll: s.ll }))), out = []; let left = 0;
+    Z.forEach((z, i) => {
+      const s = rt.stops[i], l = z.list.map(x => C.state.items[x.id]), free = l.filter(p => !(p.day >= td)), rest = free.filter(p => !s || p.off), add = free.filter(p => !rest.includes(p)), ds = s ? windows(b).filter(d => d.date >= td && d.date >= s.from && d.date <= s.to) : [];
+      for (const p of free) { p.day = null; p.lock = false; delete p.time; }
+      if (add.length && ds.length) {
+        const kept = l.filter(p => p.day >= td), lock = new Map(kept.map(p => [p, p.lock])); kept.forEach(p => p.lock = true);
+        const res = X.optimise([...kept, ...add], ds, { home: b.tripStay?.ll && X.km(b.tripStay.ll, s.ll) < 90 ? b.tripStay.ll : s.ll, force }); lock.forEach((v, p) => p.lock = v);
+        for (const p of add) { const day = res.get(p.id)?.day; if (!day) continue; const seq = byDay(kept, day), cost = k => (k ? X.km(seq[k - 1].ll, p.ll) : 0) + (seq[k] ? X.km(p.ll, seq[k].ll) : 0) - (k && seq[k] ? X.km(seq[k - 1].ll, seq[k].ll) : 0);
+          let at = 0; for (let k = 1; k <= seq.length; k++) if (cost(k) < cost(at)) at = k; p.day = day; seq.splice(at, 0, p); seq.forEach((x, k) => x.ord = k); kept.push(p); }
+      }
+      left += add.filter(p => !p.day).length;
+      const lost = s ? rest : l.filter(p => !p.day); if (!lost.length) return;
+      const near = rt.stops.reduce((a, x) => X.km(x.ll, z.ll) < X.km(a.ll, z.ll) ? x : a);
+      out.push({ name: s ? s.name : nameOf(z), ll: z.ll, km: Math.round(X.km(near.ll, z.ll) / 1.3), extra: null, days: 0, gets: 0, net: 0, ids: lost.map(p => p.id), ...(s ? { near: true } : {}) });
+    });
+    rt.out = out.sort((x, y) => !!y.near - !!x.near || y.ids.length - x.ids.length); nameZones(b.id);
+    return { left, n: ps.length, out: out.reduce((n, o) => n + o.ids.length, 0), cities: rt.stops.length };
+  }
   // nomes das zonas que nenhum pin diz: pergunta-se ao mapa, uma de cada vez
   async function nameZones(bid) {
     if (nameZones.on) return; nameZones.on = true;
@@ -112,7 +135,7 @@
   const nearest = (b, o) => b.tripRoute.stops.reduce((a, s) => X.km(s.ll, o.ll) < X.km(a.ll, o.ll) ? s : a).name;
   // porque é que um lugar está sem dia
   function why(b, p) {
-    if (p.abroad) return `Não entra na viagem (${p.abroad}).`; if (p.out) return 'Tiraste-o do roteiro.'; const z = zoneOut(b, p); if (z) return `Fora de rota: fica a ${z.km} km ${nearest(b, z) ? 'de ' + nearest(b, z) : 'da cidade mais próxima do roteiro'}.`;
+    if (p.abroad) return `Não entra na viagem (${p.abroad}).`; if (p.out) return 'Tiraste-o do roteiro.'; const z = zoneOut(b, p); if (z?.near) return `Fica em ${z.name}, mas não está no teu roteiro. Para o juntar, escolhe um dia.`; if (z) return `Fora de rota: fica a ${z.km} km ${nearest(b, z) ? 'de ' + nearest(b, z) : 'da cidade mais próxima do roteiro'}.`;
     if (!b.tripStart) return ''; const stops = b.tripRoute?.stops, st = stops?.reduce((a, s) => X.km(s.ll, p.ll) < X.km(a.ll, p.ll) ? s : a), td = today();
     const ds = windows(b).filter(d => d.date >= td && (!st || d.date >= st.from && d.date <= st.to)), base = b.tripStay?.ll && X.km(b.tripStay.ll, p.ll) < 400 ? b.tripStay.ll : st?.ll || b.tripGeo?.ll, name = st?.name || b.tripDest;
     if (p.kind === 'cidade') return 'Já tens lugares marcados nesta cidade.';
@@ -129,7 +152,10 @@
       if (shift) { const d = X.toDate(p.day); d.setDate(d.getDate() + shift); p.day = X.iso(d); }
       if (!ds.has(p.day)) { p.day = null; p.lock = false; }
     }
-    b.tripBase = b.tripStart; delete b.tripRoute;
+    b.tripBase = b.tripStart; const rt = b.tripFixed && b.tripRoute; delete b.tripRoute; delete b.tripFixed; if (!rt) return;
+    // roteiro fixo: as cidades andam com a partida e a última acompanha o regresso
+    const mv = d => { const x = X.toDate(d); x.setDate(x.getDate() + shift); return X.iso(x); }, l = rt.stops.map(s => ({ ...s, from: mv(s.from), to: mv(s.to) })).filter(s => s.from <= b.tripEnd); if (!l.length) return;
+    l[0].from = b.tripStart; l[l.length - 1].to = b.tripEnd; b.tripRoute = { ...rt, stops: l }; b.tripFixed = true;
   }
   function replan(force) {
     let r; change(() => r = plan(board(), { force })); draw();
@@ -147,12 +173,12 @@
   }
   function skipDay(id) {
     const p = C.state.items[id], b = board(), d = p.day || today(); let r;
-    change(() => { p.notOn = [...new Set([...(p.notOn || []), d])]; p.day = null; p.lock = false; r = plan(board()); });
+    change(() => { p.notOn = [...new Set([...(p.notOn || []), d])]; p.day = null; p.lock = false; delete p.time; delete p.off; r = plan(board()); });
     draw(); toast(p.day ? `${p.name} passou para ${long(p.day)}.` : r ? `${p.name} não coube nos dias que faltam${b.tripRoute ? ' nesta cidade' : ''}. Está em Lugares, sem dia.` : `${p.name} ficou por visitar.`, true);
   }
   function move(id, dir) {
     const p = C.state.items[id], l = byDay(placesOf(T.id), p.day).filter(x => x.status !== 'done'), i = l.indexOf(p), j = i + dir; if (j < 0 || j >= l.length) return;
-    change(() => { [l[i], l[j]] = [l[j], l[i]]; l.forEach((x, k) => x.ord = k); }); draw();
+    change(() => { delete l[i].time; delete l[j].time; [l[i], l[j]] = [l[j], l[i]]; l.forEach((x, k) => x.ord = k); }); draw();
   }
 
   /* ---------- localizar no mapa ---------- */
@@ -211,7 +237,7 @@
   const callsOf = p => [p.name, ...(p.aka || [])];
   const alike = (a, b, towns) => callsOf(a).some(x => callsOf(b).some(y => X.norm(x) === X.norm(y) || X.sameName(x, y, towns)));
   const townWords = list => new Set(list.filter(p => p.kind === 'cidade').flatMap(p => callsOf(p)).concat(board()?.tripGeo?.names || [], board()?.tripFrom?.name || '', board()?.tripTo?.name || '').flatMap(n => X.norm(n).split(' ')));
-  const sameSpot = (list, r, except) => { const towns = townWords(list); return list.find(p => p !== except && p.ll && (() => {
+  const sameSpot = (list, r, except) => { const towns = townWords(list); const guide = x => x.src?.startsWith('guia:') ? x.src : ''; return list.find(p => p !== except && p.ll && !(guide(p) && guide(r) && guide(p) !== guide(r)) && (() => {   // num ficheiro de lugares, nomes diferentes são sítios diferentes
     const d = X.km(p.ll, r.ll); if ((p.kind === 'cidade') !== (r.kind === 'cidade')) return false;
     if (r.kind === 'cidade') return d < 8 || X.norm(p.name) === X.norm(r.name) && d < 60; if (p.approx || r.approx) return d < 60 && alike(p, r, towns);
     return d < .03 || d < .4 && inside(X.norm(p.name), X.norm(r.name)) || d < 3 && alike(p, r, towns);
@@ -441,7 +467,7 @@
       return `<div class="t-body"><div class="t-cta"><h2>${n ? `${n === 1 ? '1 lugar pronto' : n + ' lugares prontos'} para o roteiro` : 'Primeiro, os lugares'}</h2><p>${n ? 'Junto os que ficam perto uns dos outros, conto com as horas dos voos e evito os dias em que estão fechados, quando o mapa sabe o horário.' : 'Junta um quadro do Pinterest, um moodboard teu ou uma lista. A app encontra os lugares no mapa.'}</p>${n ? '<button class="primary" data-a="plan">Criar roteiro</button>' : '<button class="primary" data-a="tab" data-v="places">Juntar lugares</button>'}</div></div>`; }
     if (!days.some(d => d.date === T.day)) T.day = days.some(d => d.date === td) ? td : td > days[days.length - 1].date ? days[days.length - 1].date : days[0].date;
     const i = days.findIndex(d => d.date === T.day), w = days[i], list = byDay(ps, T.day), done = list.filter(p => p.status === 'done'), todo = list.filter(p => p.status !== 'done');
-    const st = stopOn(b, T.day), past = T.day < td, isToday = T.day === td, live = td >= days[0].date && td <= days[days.length - 1].date;
+    const timed = todo.some(p => p.time), st = stopOn(b, T.day), past = T.day < td, isToday = T.day === td, live = td >= days[0].date && td <= days[days.length - 1].date;
     const missed = live ? ps.filter(p => p.status === 'todo' && p.day && p.day < td) : [];
     const from = done.length ? done[done.length - 1].ll : b.tripStay?.ll && (!st || X.km(b.tripStay.ll, st.ll) < 90) ? b.tripStay.ll : st && todo[0]?.ll && X.km(st.ll, todo[0].ll) > 30 ? st.ll : null, tl = X.timeline(todo, w, from);
     const strip = days.map((d, k) => { const l = ps.filter(p => p.day === d.date), ok = l.length && l.every(p => p.status === 'done'); return `<button data-a="day" data-v="${d.date}" class="${k === i ? 'on' : ''}${d.date === td ? ' today' : ''}"><b>${X.toDate(d.date).getDate()}</b><small>${ok ? '✓' : l.length ? l.length + (l.length === 1 ? ' lugar' : ' lug.') : 'livre'}</small></button>`; }).join('');
@@ -463,11 +489,11 @@
       ${i === 0 && !b.tripFrom && b.tripGeo && !b.tripGeo.box ? '<div class="t-note"><p><b>Em que cidade aterras e de que cidade partes?</b> Com isso escolho as cidades pela ordem certa e digo o que fica fora de rota.</p><button class="primary" data-a="edit">Dizer as cidades</button></div>' : ''}
       ${arr ? `<div class="t-fly">Chegada do voo${b.tripFrom?.name ? ' a ' + esc(b.tripFrom.name) : ''} às ${esc(b.tripArr)}</div>` : ''}
       ${w.move ? `<div class="t-fly">Viagem para ${esc(w.move.name || 'a próxima cidade')}: cerca de ${X.span(w.move.min)} porta a porta, de ${esc(w.move.how)}</div>` : ''}
-      ${!past && tl.over > 30 ? `<div class="t-note"><p>Este dia está cheio: acaba ${X.span(tl.over)} depois do previsto.</p></div>` : ''}
+      ${!past && !timed && tl.over > 30 ? `<div class="t-note"><p>Este dia está cheio: acaba ${X.span(tl.over)} depois do previsto.</p></div>` : ''}
       ${done.length ? `<div class="t-dones">${done.map(p => `<div class="t-done"><button data-a="done" data-id="${p.id}" title="Desmarcar" aria-label="Desmarcar ${esc(p.name)}">✓</button><span data-a="place" data-id="${p.id}">${esc(p.name)}</span></div>`).join('')}</div>` : ''}
       ${rows || (done.length ? '<p class="t-empty">Já viste tudo o que estava marcado para este dia.</p>' : w.cap ? '<p class="t-empty">Dia livre.</p>' : `<p class="t-empty">Dia de ${w.move ? 'viagem' : 'voo'}: não há tempo útil para visitas.</p>`)}
       ${dep ? `${w.back ? `<div class="t-fly">Volta a ${esc(b.tripTo?.name || b.tripRoute.stops[0].name || 'casa')}: cerca de ${X.span(w.back)}</div>` : ''}<div class="t-fly">Voo de regresso${b.tripTo?.name ? ' de ' + esc(b.tripTo.name) : ''} às ${esc(b.tripDep)}. Conta estar no aeroporto às ${X.clock(Math.max(0, X.mins(b.tripDep) - 120))}.</div>` : ''}
-      <div class="t-foot">${url ? `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Percurso no Google Maps</a>` : ''}<button data-a="addto">+ Acrescentar lugar</button>${td <= days[days.length - 1].date ? '<button data-a="optimise">Otimizar tudo de novo</button>' : ''}<button data-a="guide">${guide ? 'Notas e reservas do dia' : 'Juntar notas e reservas'}</button></div>
+      <div class="t-foot">${url ? `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Percurso no Google Maps</a>` : ''}<button data-a="addto">+ Acrescentar lugar</button>${td <= days[days.length - 1].date && !b.tripFixed ? '<button data-a="optimise">Otimizar tudo de novo</button>' : ''}<button data-a="guide">${guide ? 'Notas e reservas do dia' : 'Juntar notas e reservas'}</button></div>
       <p class="t-fine">Horas e deslocações são estimativas. Confirma os horários antes de ir.</p></div>`;
   }
 
@@ -476,15 +502,15 @@
     const rt = b.tripRoute, td = today(), n = s => X.datesBetween(s.from, s.to).length, lastI = rt.stops.length - 1;
     const stops = rt.stops.map((s, i) => { const mine = ps.filter(p => p.day && p.day >= s.from && p.day <= s.to).length, ends = i === 0 || (i === lastI && !rt.back), days = n(s), past = s.to < td;
       return `${s.min && i ? `<div class="t-leg"><span>Cerca de ${X.span(s.min)} porta a porta, de ${esc(s.how)}</span></div>` : ''}<div class="t-city"><div class="tx"><b>${esc(s.name || 'Zona sem nome')}</b><small>${days === 1 ? short(s.from) : short(s.from) + ' a ' + short(s.to)} · ${mine === 1 ? '1 lugar' : mine + ' lugares'}</small></div>
-        ${past || rt.stops.length < 2 ? `<span class="muted">${days} ${days === 1 ? 'dia' : 'dias'}</span>` : `<div class="t-step"><button data-a="days" data-v="${i}" data-d="-1" ${days < 2 ? 'disabled' : ''} aria-label="Menos um dia em ${esc(s.name)}">−</button><span>${days} ${days === 1 ? 'dia' : 'dias'}</span><button data-a="days" data-v="${i}" data-d="1" aria-label="Mais um dia em ${esc(s.name)}">+</button></div>`}
-        ${ends || past ? '' : `<button class="t-drop" data-a="drop" data-v="${i}">Tirar</button>`}</div>`; }).join('');
+        ${past || b.tripFixed || rt.stops.length < 2 ? `<span class="muted">${days} ${days === 1 ? 'dia' : 'dias'}</span>` : `<div class="t-step"><button data-a="days" data-v="${i}" data-d="-1" ${days < 2 ? 'disabled' : ''} aria-label="Menos um dia em ${esc(s.name)}">−</button><span>${days} ${days === 1 ? 'dia' : 'dias'}</span><button data-a="days" data-v="${i}" data-d="1" aria-label="Mais um dia em ${esc(s.name)}">+</button></div>`}
+        ${ends || past || b.tripFixed ? '' : `<button class="t-drop" data-a="drop" data-v="${i}">Tirar</button>`}</div>`; }).join('');
     const abroad = ps.filter(p => p.abroad && !p.out);
-    const out = rt.out.map((o, k) => ({ o, k, l: o.ids.map(id => C.state.items[id]).filter(p => p && p.status === 'todo' && !p.out) })).filter(x => x.l.length);
+    const out = rt.out.map((o, k) => ({ o, k, l: o.ids.map(id => C.state.items[id]).filter(p => p && p.status === 'todo' && !p.out && !p.day) })).filter(x => x.l.length);
     const cards = out.map(({ o, k, l }) => { const lost = Math.max(0, o.gets - o.net), all = covered(l).length;
-      const verdict = o.extra == null ? 'Não cabe nas tuas datas' : o.km <= 200 ? 'Só como passeio de um dia' : o.extra >= 240 ? 'Completamente fora de rota' : o.net > 0 ? 'Possível, com mais uma mudança de cidade' : 'Perto da rota, mas sem tempo';
-      const sums = o.extra == null ? 'Já não há dias livres para mais uma cidade.' : `Ir lá junta cerca de ${X.span(o.extra)} em viagens e ocupa ${o.days === 1 ? '1 dia' : o.days + ' dias'}. Dava para ver ${o.gets === all ? (all === 1 ? 'o lugar' : `os ${all} lugares`) : `${o.gets} de ${all} lugares`}${lost ? ` e perdias ${lost === 1 ? '1 lugar' : lost + ' lugares'} das outras cidades` : ''}.${o.km <= 200 ? ' Para ir e voltar no mesmo dia, abre o lugar e escolhe o dia.' : ''}`;
-      return `<article class="t-out"><b>${esc(o.name || l[0].name)}</b><em class="${o.extra != null && (o.km <= 200 || o.extra < 240) ? 'soft' : ''}">${verdict}</em><p>Fica a ${o.km} km ${nearest(b, o) ? 'de ' + esc(nearest(b, o)) : 'da rota'}. ${sums}</p><div class="t-mini">${l.slice(0, 6).map(p => `<button data-a="place" data-id="${p.id}" aria-label="${esc(p.name)}">${thumb(p)}<small>${esc(p.name)}</small></button>`).join('')}</div>${l.length > 6 ? `<small class="muted">E mais ${l.length - 6}, em Lugares.</small>` : ''}${o.extra == null ? '' : `<button class="t-in" data-a="include" data-v="${k}">Incluir na mesma</button>`}</article>`; }).join('');
-    return `<div class="t-body"><h3>Por onde passas</h3>${stops}${rt.back ? `<div class="t-leg"><span>Volta a ${esc(b.tripTo?.name || rt.stops[0].name)}: cerca de ${X.span(rt.back)}</span></div>` : ''}
+      const verdict = o.near ? 'Perto da rota, mas fora do roteiro' : b.tripFixed ? 'Fora do teu roteiro' : o.extra == null ? 'Não cabe nas tuas datas' : o.km <= 200 ? 'Só como passeio de um dia' : o.extra >= 240 ? 'Completamente fora de rota' : o.net > 0 ? 'Possível, com mais uma mudança de cidade' : 'Perto da rota, mas sem tempo';
+      const sums = b.tripFixed ? 'Para juntar um lugar, abre-o e escolhe o dia.' : o.extra == null ? 'Já não há dias livres para mais uma cidade.' : `Ir lá junta cerca de ${X.span(o.extra)} em viagens e ocupa ${o.days === 1 ? '1 dia' : o.days + ' dias'}. Dava para ver ${o.gets === all ? (all === 1 ? 'o lugar' : `os ${all} lugares`) : `${o.gets} de ${all} lugares`}${lost ? ` e perdias ${lost === 1 ? '1 lugar' : lost + ' lugares'} das outras cidades` : ''}.${o.km <= 200 ? ' Para ir e voltar no mesmo dia, abre o lugar e escolhe o dia.' : ''}`;
+      return `<article class="t-out"><b>${esc(o.name || l[0].name)}</b><em class="${o.extra != null && (o.km <= 200 || o.extra < 240) ? 'soft' : ''}">${verdict}</em><p>${o.near ? '' : `Fica a ${o.km} km ${nearest(b, o) ? 'de ' + esc(nearest(b, o)) : 'da rota'}. `}${sums}</p><div class="t-mini">${l.slice(0, 6).map(p => `<button data-a="place" data-id="${p.id}" aria-label="${esc(p.name)}">${thumb(p)}<small>${esc(p.name)}</small></button>`).join('')}</div>${l.length > 6 ? `<small class="muted">E mais ${l.length - 6}, em Lugares.</small>` : ''}${o.extra == null ? '' : `<button class="t-in" data-a="include" data-v="${k}">Incluir na mesma</button>`}</article>`; }).join('');
+    return `<div class="t-body">${b.tripFixed ? '<div class="t-note"><p><b>Este roteiro veio feito de um ficheiro.</b> As cidades e os dias não mudam sozinhos. Podes mudar o dia de cada lugar ao abri-lo.</p><button data-a="unfix">Deixar a app refazer tudo</button></div>' : ''}<h3>Por onde passas</h3>${stops}${rt.back ? `<div class="t-leg"><span>Volta a ${esc(b.tripTo?.name || rt.stops[0].name)}: cerca de ${X.span(rt.back)}</span></div>` : ''}
       ${(b.tripWant || []).length ? '<div class="t-foot"><button data-a="auto">Voltar à sugestão da app</button></div>' : ''}
       ${abroad.length ? `<h3>Fora desta viagem <span>${abroad.length}</span></h3><article class="t-out"><p>Estes pins estão no quadro, mas não ficam no destino da viagem.</p><div class="t-mini">${abroad.map(p => `<button data-a="place" data-id="${p.id}">${thumb(p)}<small>${esc(p.name)}, ${esc(p.abroad)}</small></button>`).join('')}</div></article>` : ''}
       ${cards ? `<h3>Fora de rota <span>${out.reduce((s, x) => s + x.l.length, 0)} lugares</span></h3>${cards}` : '<p class="t-empty">Todos os lugares ficam nas cidades por onde passas.</p>'}
@@ -495,7 +521,7 @@
   function moodHTML(b, ps) {
     const with_ = ps.filter(p => p.ll && ownShots(p).length), rt = b.tripRoute, groups = [], left = new Set(with_);
     const take = (name, sub, test) => { const l = [...left].filter(test); if (!l.length) return; l.forEach(p => left.delete(p)); groups.push({ name, sub, l: l.sort((x, y) => (x.kind === 'cidade') - (y.kind === 'cidade') || ownShots(y).length - ownShots(x).length) }); };
-    take('Fora desta viagem', '', p => p.abroad); if (rt) { for (const s of rt.stops) take(s.name, `${short(s.from)} a ${short(s.to)}`, p => !zoneOut(b, p) && X.km(s.ll, p.ll) < 170); for (const o of rt.out) take(o.name, 'Fora de rota', p => o.ids.includes(p.id)); }
+    take('Fora desta viagem', '', p => p.abroad); if (rt) { for (const s of rt.stops) take(s.name, `${short(s.from)} a ${short(s.to)}`, p => !zoneOut(b, p) && X.km(s.ll, p.ll) < 170); for (const o of rt.out) take(o.name, o.near ? 'Fora do roteiro' : 'Fora de rota', p => o.ids.includes(p.id)); }
     take(rt ? 'Outros' : '', '', () => true); if (groups[0]?.name === 'Fora desta viagem') groups.push(groups.shift());
     const loose = ps.filter(p => !p.ll && !p.scan && (p.pic || p.img)).length, total = with_.reduce((n, p) => n + ownShots(p).length, 0);
     return `<div class="t-body t-mood"><p class="t-hint">${total} fotografias em ${with_.length} lugares.${loose ? ` Há mais ${loose} sem lugar, em Lugares.` : ''}</p>${groups.map(g => `${g.name ? `<h2>${esc(g.name)}${g.sub ? ` <small>${esc(g.sub)}</small>` : ''}</h2>` : ''}${g.l.map(p => { const l = ownShots(p); return `<section><button class="t-name" data-a="place" data-id="${p.id}"><b>${esc(p.name)}${p.kind === 'cidade' ? ', cidade' : ''}</b><small>${p.status === 'done' ? 'Visitado' : p.day ? long(p.day) : ''}</small></button>${wall(p, l, 6)}${l.length > 6 ? `<button class="t-in" data-a="place" data-id="${p.id}">Ver as ${l.length} fotografias</button>` : ''}</section>`; }).join('')}`).join('')}</div>`;
@@ -565,7 +591,7 @@
     const s = sheet(`${look ? `<div class="t-head"><div class="tx"><b>${esc(p.name)}</b><small>${esc([p.abroad ? p.abroad : p.day ? long(p.day) : kind(p)[1], shots.length === 1 ? '1 fotografia' : shots.length + ' fotografias'].join(' · '))}</small></div><button data-s="ok" aria-label="Fechar">✕</button></div>${wall(p, shots)}
       <div class="t-foot t-quick"><a class="btn" href="${esc(dirUrl(p))}" target="_blank" rel="noopener noreferrer">Ir para lá</a><button data-s="done">${p.status === 'done' ? 'Afinal não fui' : 'Já fui'}</button></div><details class="t-more" ${shots.length > 2 ? '' : 'open'}><summary>Dia, notas e detalhes</summary>` : shots.length ? `<button class="t-one" data-s="shot" data-v="0" aria-label="Ver a fotografia">${thumb(p, 't-hero')}</button>` : ''}<label>Nome<input name="name" value="${esc(p.name)}"></label>
       ${!p.ll ? `${p.text ? `<p class="muted">${esc(p.text)}</p>` : ''}<button class="primary wide" data-s="find">Procurar no mapa</button><div class="t-hits"></div>${shots.length && mates.length ? `<label>Ou é de um lugar que já tens<select name="join"><option value="">Escolher…</option>${mates.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></label>` : ''}${lens ? `<a class="btn wide t-lens" href="https://lens.google.com/uploadbyurl?url=${encodeURIComponent(lens)}" target="_blank" rel="noopener noreferrer">Descobrir onde é com o Google Lens</a>` : ''}` : `<p class="muted">${esc([kind(p)[1], p.addr].filter(Boolean).join(' · '))}${p.hours ? `<br>Horário: ${esc(p.hours)}` : ''}${p.approx ? `<br>O mapa não conhece este sítio: usei a posição de ${esc(p.approx)}.` : ''}${!p.day && p.status !== 'done' && hasPlan(b.id) ? `<br><b>${esc(why(b, p))}</b>` : ''}</p>
-      <div class="t-two"><label>Dia<select name="day"><option value="">Sem dia</option>${days.map(d => `<option value="${d}" ${d === p.day ? 'selected' : ''}>${long(d)}</option>`).join('')}</select></label><label>Tempo de visita<select name="dur">${durs.map(d => `<option value="${d}" ${d === p.dur ? 'selected' : ''}>${X.span(d)}</option>`).join('')}</select></label></div>
+      <div class="t-two"><label>Dia<select name="day"><option value="">Sem dia</option>${days.map(d => `<option value="${d}" ${d === p.day ? 'selected' : ''}>${long(d)}</option>`).join('')}</select></label><label>Tempo de visita<select name="dur">${durs.map(d => `<option value="${d}" ${d === p.dur ? 'selected' : ''}>${X.span(d)}</option>`).join('')}</select></label>${p.day ? `<label>Hora <small>Opcional</small><input type="time" name="time" value="${esc(p.time || '')}"></label>` : ''}</div>
       <label class="g-chk"><input type="checkbox" name="must" ${p.must ? 'checked' : ''}> Imperdível: entra primeiro no roteiro</label>
       <label class="g-chk"><input type="checkbox" name="lock" ${p.lock ? 'checked' : ''} ${p.day ? '' : 'disabled'}> Fixo neste dia: a otimização não o muda</label>`}
       <label>Notas<textarea name="note" placeholder="Bilhetes, o que pedir, a que horas ir…">${esc(p.note || '')}</textarea></label>
@@ -578,8 +604,8 @@
       const n = e.target.name, v = e.target.value, q = C.state.items[id]; if (!q) return; if (n === 'join') return v && join(q, C.state.items[v], s);
       change(() => {
         if (n === 'name' && v.trim()) q.name = v.trim(); if (n === 'note') q.note = v.trim();
-        if (n === 'dur') q.dur = +v; if (n === 'must') q.must = e.target.checked; if (n === 'lock') q.lock = e.target.checked;
-        if (n === 'day') { q.day = v || null; q.lock = !!v; q.out = !v; q.ord = 99; const lk = s.querySelector('[name=lock]'); lk.checked = q.lock; lk.disabled = !v; if (v) order(v); }
+        if (n === 'dur') q.dur = +v; if (n === 'time') { if (X.mins(v) != null) q.time = v; else delete q.time; } if (n === 'must') q.must = e.target.checked; if (n === 'lock') q.lock = e.target.checked;
+        if (n === 'day') { q.day = v || null; q.lock = !!v; q.out = !v; q.ord = 99; delete q.time; const tm = s.querySelector('[name=time]'); if (tm) tm.value = ''; const lk = s.querySelector('[name=lock]'); lk.checked = q.lock; lk.disabled = !v; if (v) order(v); }
       }); draw();
     });
     s.addEventListener('click', async e => {
@@ -592,7 +618,7 @@
   }
   // a fotografia passa para um lugar que já existe
   function join(p, to, s) {
-    if (!p || !to) return; s.remove(); change(() => { for (const x of shotsOf(p)) addShot(to, x); if (p.src) { p.status = 'no'; p.at = 'dup'; p.day = null; } else delete C.state.items[p.id]; });
+    if (!p || !to) return; s.remove(); change(() => { for (const x of shotsOf(p)) addShot(to, x); if (p.src) { p.status = 'no'; p.at = 'dup'; p.day = null; if (p.src.startsWith('guia:')) { p.at = 'join'; p.into = to.id; } } else delete C.state.items[p.id]; });
     draw(); toast(p.ll ? `${p.name} e ${to.name} são agora o mesmo lugar.` : `Fotografia junta a ${to.name}.`, true);
   }
   // fotografias em ecrã inteiro, para copiar o ângulo no sítio
@@ -668,9 +694,22 @@
     };
   }
 
-  /* ficheiro de lugares já identificados: { wanderboard: 'lugares', places: [{ name, ll, kind, city, note, approx, aka, abroad, pins }], loose }, em que cada pin é { id, pic } ou { key, img }
+  /* ficheiro de lugares já identificados: { wanderboard: 'lugares', places: [{ name, ll, kind, city, note, approx, aka, abroad, dur, day, ord, time, lock, pins }], loose, trip }, em que cada pin é { id, pic } ou { key, img }
      Cada pin fica só no lugar que o ficheiro diz, e não onde o texto o tinha posto. */
-  async function importPlaces(bid, data, tell) {
+  // o roteiro que vem no ficheiro, já verificado: { start, end, arrive, depart, from, to, stops } ou null
+  function tripIn(d) {
+    const day = x => /^\d{4}-\d\d-\d\d$/.test(x || '') && !isNaN(X.toDate(x)) && X.iso(X.toDate(x)) === x, at = x => /^([01]\d|2[0-3]):[0-5]\d$/.test(x || '') ? x : '', str = (x, n) => typeof x === 'string' ? x.slice(0, n) : '';
+    if (!d || !day(d.start) || !day(d.end) || d.end < d.start || X.datesBetween(d.start, d.end).length >= 120 || !Array.isArray(d.stops)) return null;
+    const stops = d.stops.slice(0, 60).filter(s => day(s?.from) && day(s.to) && s.from <= s.to && s.from >= d.start && s.to <= d.end && Array.isArray(s.ll) && s.ll.length === 2 && s.ll.every(Number.isFinite) && Math.abs(s.ll[0]) <= 90 && Math.abs(s.ll[1]) <= 180).sort((a, b) => a.from < b.from ? -1 : 1)
+      .map(s => ({ name: str(s.name, 60), ll: s.ll.slice(), from: s.from, to: s.to, min: Math.max(0, Math.min(2880, Math.round(+s.min) || 0)), how: str(s.how, 80), ...(s.eve === true || /véspera/i.test(s.how || '') ? { eve: true } : {}) }));
+    return stops.length && stops.every((s, i) => !i || s.from > stops[i - 1].to) ? { start: d.start, end: d.end, arrive: at(d.arrive), depart: at(d.depart), from: str(d.from, 60), to: str(d.to, 60), stops } : null;
+  }
+  // o que muda na viagem se o roteiro entrar: datas, horas de voo e o roteiro que já lá está
+  function tripDiff(b, t) {
+    const l = [], w = (s, e) => `${short(s)} a ${short(e)}`; if (b.tripStart && (b.tripStart !== t.start || (b.tripEnd || b.tripStart) !== t.end)) l.push(`Datas: ${w(b.tripStart, b.tripEnd || b.tripStart)} passam a ${w(t.start, t.end)}.`);
+    if (b.tripArr && t.arrive && b.tripArr !== t.arrive) l.push(`Chegada do voo: ${b.tripArr} passa a ${t.arrive}.`); if (b.tripDep && t.depart && b.tripDep !== t.depart) l.push(`Partida do voo: ${b.tripDep} passa a ${t.depart}.`); return l;
+  }
+  async function importPlaces(bid, data, tell, trip = null) {
     let made = 0, photos = 0; const list = x => Array.isArray(x) ? x : [], ok = l => Array.isArray(l) && l.length === 2 && l.every(Number.isFinite) && Math.abs(l[0]) <= 90 && Math.abs(l[1]) <= 180, str = (x, n) => typeof x === 'string' ? x.slice(0, n) : '';
     const mine = () => Object.values(C.state.items).filter(p => p.type === 'place' && p.boardId === bid), known = new Set(mine().flatMap(p => [p.src, ...shotsOf(p).map(x => x.s)]));
     // cada fotografia é um pin (número e endereço da imagem) ou vem dentro do próprio ficheiro
@@ -680,24 +719,42 @@
       if (!key || known.has('foto:' + key) || !/^data:image\/(jpeg|png|webp);base64,[\w+/=]+$/.test(x.img || '') || x.img.length > 3e6) return null;
       photos++; if (photos % 20 === 1) tell?.(`A guardar as fotografias: ${photos}…`); known.add('foto:' + key); return { s: 'foto:' + key, img: await C.putImage(x.img) };
     };
-    const places = [], loose = []; for (const d of list(data.places).slice(0, 1000)) { if (!str(d?.name, 80) || !ok(d.ll)) continue; const l = []; for (const x of list(d.pins).slice(0, 200)) { const y = await read(x); if (y) l.push(y); } places.push([d, l]); }
+    const places = [], loose = [], days = []; for (const d of list(data.places).slice(0, 1000)) { if (!str(d?.name, 80) || !ok(d.ll)) continue; const l = []; for (const x of list(d.pins).slice(0, 200)) { const y = await read(x); if (y) l.push(y); } places.push([d, l]); }
     for (const x of list(data.loose).slice(0, 1000)) { const y = await read(x); if (y) loose.push(y); }
     photos = 0; if (!board(bid)) return { made, photos };
     change(() => { const b = board(bid); b.tripScan = SCAN; unshare(bid);
       // páginas inteiras de um PDF que foi lido antes: já não fazem falta
       for (const p of mine()) if (!p.ll && p.img && /^file:.*\.pdf:/i.test(p.src || '')) { p.status = 'no'; p.at = 'dup'; delete p.scan; }
       for (const [d, l] of places) {
-        const r = { name: str(d.name, 80), ll: d.ll.map(Number), kind: X.KINDS[d.kind] ? d.kind : 'outro', addr: str(d.city, 80), note: str(d.note, 300), approx: str(d.approx, 60), aka: list(d.aka).map(x => str(x, 80)).filter(Boolean).slice(0, 6) }, src = 'guia:' + X.norm(r.name);
-        let to = placesOf(bid).find(p => p.src === src) || sameSpot(placesOf(bid), r); if (!to) { to = newPlace(bid, { src }); fill(to, r); made++; } else if (to.approx && !r.approx) fill(to, r);
+        const r = { name: str(d.name, 80), ll: d.ll.map(Number), kind: X.KINDS[d.kind] ? d.kind : 'outro', addr: str(d.city, 80), note: str(d.note, 300), approx: str(d.approx, 60), aka: list(d.aka).map(x => str(x, 80)).filter(Boolean).slice(0, 6), src: 'guia:' + X.norm(str(d.name, 80)) }, src = r.src, old = mine().find(p => p.src === src && p.status === 'no');
+        // lugares que a app juntou por engano voltam a separar-se, com as suas fotografias; os que a pessoa juntou ficam juntos
+        if (old?.at === 'dup' && old.ll && !placesOf(bid).some(p => p.src === src)) { old.status = 'todo'; delete old.at; for (const x of shotsOf(old)) for (const p of placesOf(bid)) if (p !== old && x.s) dropShot(p, x.s); }
+        let to = placesOf(bid).find(p => p.src === src) || old?.into && placesOf(bid).find(p => p.id === old.into) || sameSpot(placesOf(bid), r); if (!to) { to = newPlace(bid, { src }); fill(to, r); made++; } else if (to.approx && !r.approx) fill(to, r);
         if (r.aka.length) to.aka = [...new Set([...(to.aka || []), ...r.aka])].slice(0, 8); if (d.abroad) to.abroad = str(d.abroad, 60);
+        // nota nova do ficheiro: troca a que veio de um ficheiro anterior e junta-se à que a pessoa escreveu
+        if (r.note && !(to.note || '').includes(r.note)) to.note = !to.note || to.note === to.fnote ? r.note : to.fnote && to.note.includes(to.fnote) ? to.note.replace(to.fnote, () => r.note) : to.note + '\n' + r.note; if (r.note) to.fnote = r.note;
+        if (Number.isFinite(d.dur) && d.dur >= 5 && d.dur <= 1440) to.dur = Math.round(d.dur);
+        if (trip && trip.stops.some(s => d.day >= s.from && d.day <= s.to)) days.push([to, d]);
         for (const { twin, ...x } of l) {
           if (x.pic) { for (const p of mine()) { if (p.src === x.s && !p.ll) { if (p.status === 'todo') { p.status = 'no'; p.at = 'dup'; } delete p.scan; } else if (p !== to && p.ll) { const had = shotsOf(p).length; dropShot(p, x.s); if (had && !shotsOf(p).length && p.src?.startsWith('pin:') && p.status === 'todo' && !p.must && !p.lock && !p.note) { p.status = 'no'; p.at = 'dup'; p.day = null; } } }
             if (!mine().some(p => p.src === x.s)) newPlace(bid, { src: x.s, status: 'no', at: 'dup', pic: x.pic, text: '' }); }
           if (twin) continue; const n = shotsOf(to).length; addShot(to, x); photos += shotsOf(to).length > n; } }
       for (const x of loose) if (!mine().some(p => p.src === x.s)) { const { s: src, twin, ...rest } = x; newPlace(bid, { src, ...rest }); }
-      mergeSame(bid); if (hasPlan(bid)) plan(b, { fresh: true });
+      if (trip) {
+        Object.assign(b, { tripStart: trip.start, tripEnd: trip.end, tripBase: trip.start, tripFixed: true, tripRoute: { stops: trip.stops, back: 0, out: [] } }); if (trip.arrive) b.tripArr = trip.arrive; if (trip.depart) b.tripDep = trip.depart; delete b.tripWant;
+        const [a, z] = [trip.stops[0], trip.stops[trip.stops.length - 1]]; if (trip.from && !b.tripFrom?.ll) b.tripFrom = { name: trip.from, ll: a.ll }; if (trip.to && !b.tripTo?.ll) b.tripTo = { name: trip.to, ll: z.ll };
+        // o que não está no roteiro novo sai dos dias; o que já foi visitado fica como está
+        for (const p of placesOf(bid)) if (p.status === 'todo') { p.day = null; p.lock = false; delete p.time; p.off = true; }
+        for (const [p, d] of days) if (p.status === 'todo') { p.day = d.day; p.ord = Number.isFinite(d.ord) ? d.ord : 99; p.lock = d.lock !== false; p.out = false; delete p.off; if (/^([01]\d|2[0-3]):[0-5]\d$/.test(d.time || '')) p.time = d.time; }
+      }
+      mergeSame(bid); if (trip || hasPlan(bid)) plan(b, { fresh: true });
     }); return { made, photos, loose: loose.length };
   }
+  // as datas do ficheiro são outras: pergunta antes de mudar. Devolve true para usar o roteiro, false para ficar só com os lugares
+  const askTrip = (s, diff) => new Promise(done => {
+    const box = document.createElement('div'); box.className = 't-note t-ask'; box.innerHTML = `<p><b>Este ficheiro traz um roteiro com outras datas.</b></p>${diff.map(x => `<p>${esc(x)}</p>`).join('')}<p>O roteiro que tens agora é substituído.</p><button class="primary" data-k="1">Usar este roteiro</button><button data-k="">Ficar com as minhas datas</button>`;
+    s.querySelector('.t-pick').after(box); s.querySelector('.t-pick').style.display = 'none'; s.querySelector('.t-say').textContent = ''; box.querySelector('button').focus(); box.onclick = e => { const k = e.target.closest('[data-k]'); if (k) { box.remove(); done(!!k.dataset.k); } };
+  });
   function fileSheet() {
     const src = (board().tripSrc || []).find(s => s.t === 'pin' && s.total > (s.all || s.n));
     const s = sheet(`<h2>${src ? 'Ler os pins que faltam' : 'Ler um ficheiro'}</h2><p class="muted">Lido só no teu aparelho. Aceito PDF, página guardada, ZIP, JSON e texto.</p>
@@ -708,7 +765,9 @@
     inp.onchange = async () => {
       const files = [...inp.files]; if (!files.length) return; let shots = 0; inp.disabled = true; err.textContent = ''; const tell = m => say.textContent = m, ids = new Set(), pages = [], bid = T.id;
       try {
-        for (const f of files) { tell(`A ler ${f.name}…`); const r = await window.WanderTripFile.read(f, tell); if (r.places) { const k = await importPlaces(bid, r.places, tell); s.remove(); if (T?.id !== bid) return; T.tab = 'mood'; draw(); scan(bid); return toast(`${k.made} lugares novos e ${k.photos} fotografias arrumadas.`, true); } r.ids.forEach(i => ids.add(i)); for (const p of r.pages) pages.push({ ...p, key: `${f.name}:${f.size}:${p.n}` }); shots += r.pages.filter(p => p.photo).length; }
+        for (const f of files) { tell(`A ler ${f.name}…`); const r = await window.WanderTripFile.read(f, tell); if (r.places) { const trip = tripIn(r.places.trip); if (r.places.trip && !trip) throw new Error('O roteiro deste ficheiro tem datas ou cidades que não consigo ler.');
+          const diff = trip ? tripDiff(board(bid), trip) : [], go = !diff.length || await askTrip(s, diff); if (!s.isConnected) return; const use = go && trip, k = await importPlaces(bid, r.places, tell, use); s.remove(); if (T?.id !== bid) return; T.tab = use ? 'plan' : 'mood'; if (use) T.day = null; draw(); scan(bid);
+          return toast(use ? `Roteiro pronto: ${trip.stops.length === 1 ? '1 cidade' : trip.stops.length + ' cidades'}, de ${short(trip.start)} a ${short(trip.end)}.` : `${k.made} lugares novos e ${k.photos} fotografias arrumadas.`, true); } r.ids.forEach(i => ids.add(i)); for (const p of r.pages) pages.push({ ...p, key: `${f.name}:${f.size}:${p.n}` }); shots += r.pages.filter(p => p.photo).length; }
         if (T?.id !== bid) return; let n = 0, extra = '';
         if (ids.size) { const r = await pullPins([...ids], tell); n = r.n; extra = r.skipped ? ` Deixei de fora ${r.skipped} que eram sugestões do Pinterest.` : ''; if (!n && r.got) extra = ''; }
         const entries = []; for (const p of pages) { if (!p.img) { for (const [k, part] of p.text.split(/\n{1,}/).map(x => x.trim()).filter(x => x.length > 2).slice(0, 400).entries()) entries.push({ src: `file:${p.key}:${k}`, text: part }); continue; } entries.push({ src: 'file:' + p.key, text: p.text, keep: true, photo: p.photo, img: await C.putImage(p.img) }); }
@@ -775,6 +834,7 @@
     if (a === 'skip') return skipDay(id);
     if (a === 'plan' || a === 'replan') { const first = !hasPlan(T.id); if (!board().tripStart) return form(T.id); T.tab = 'plan'; if (a === 'plan') T.day = null; else T.day = today(); return replan(first); }
     if (a === 'optimise') return replan(true);
+    if (a === 'unfix') { change(() => { const b = board(); delete b.tripFixed; for (const p of placesOf(b.id)) { delete p.off; delete p.time; if (p.status === 'todo' && p.day) p.lock = false; } plan(b, { force: true, fresh: true }); }); draw(); return toast('Roteiro refeito pela app.', true); }
     if (a === 'addto') return addSheet();
     if (a === 'pin') return pinSheet(); if (a === 'mood') return moodSheet(); if (a === 'paste') return pasteSheet(); if (a === 'file') return fileSheet();
     if (a === 'days') { const s = board().tripRoute.stops[+v], n = X.datesBetween(s.from, s.to).filter(d => d >= today()).length; return wish(s.ll, s.name, { in: true, days: Math.max(1, n + +el.dataset.d) }); }

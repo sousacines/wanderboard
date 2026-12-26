@@ -573,7 +573,7 @@ body.list #toolbar [data-tool=arrow]{display:none!important}
 .t-leg{padding:7px 0 7px 30px;margin-left:12px;color:var(--muted);font-size:13px;border-left:2px dotted #c3cad0;padding-left:18px}
 .t-lunch{color:var(--ink)}
 .t-fly{background:#e4ecf7;color:#23456f;border-radius:10px;padding:11px 14px;font-size:14px;font-weight:600;margin:10px 0}
-.t-note{background:var(--paper)4e0;border-radius:12px;padding:14px;margin-bottom:16px;color:#5e4309;line-height:1.45;font-size:14.5px}.t-note p{margin:0}.t-note .primary{margin-top:12px;min-height:44px}
+.t-note{background:#fff4e0;border-radius:12px;padding:14px;margin-bottom:16px;color:#5e4309;line-height:1.45;font-size:14.5px}.t-note p{margin:0}.t-note .primary{margin-top:12px;min-height:44px}
 .t-dones{margin-bottom:12px}.t-done{display:flex;align-items:center;gap:10px;min-height:44px;color:var(--muted)}.t-done button{width:44px;height:44px;display:grid;place-items:center;color:#fff;font-weight:700;background:radial-gradient(circle,#43a36b 13px,transparent 14px)}.t-done span{flex:1;cursor:pointer}
 .t-foot{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
 .t-foot>*{min-height:44px;padding:0 14px;border-radius:9px;background:var(--paper);border:1px solid var(--line);font-weight:600;font-size:13.5px;display:inline-flex;align-items:center;text-decoration:none;color:var(--ink)}

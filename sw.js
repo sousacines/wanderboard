@@ -1,5 +1,5 @@
 // Service worker: guarda a app em cache para funcionar offline.
-const CACHE = 'wanderboard-v26';
+const CACHE = 'wanderboard-v27';
 const FILES = ['./', 'index.html', 'manifest.json', 'icon.svg', 'style.css', 'config.js', 'app.js', 'mobile.js', 'sync.js', 'guide.js', 'share.js', 'boardmap.js', 'booking.js', 'lib/leaflet.js', 'lib/leaflet.css',
   'lib/images/layers.png', 'lib/images/layers-2x.png', 'lib/images/marker-icon.png', 'lib/images/marker-icon-2x.png', 'lib/images/marker-shadow.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));

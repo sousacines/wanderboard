@@ -84,6 +84,7 @@ const COLORS = ['#ffffff', '#fdf3d0', '#fde2dc', '#e2f1dc', '#dceff4', '#e9e3f6'
 const BOARD_COLORS = ['#6c8ebf', '#e0896e', '#7fb08a', '#c99ad6', '#e5b85c', '#7a8794', '#d97c9a'];
 /* ícones de linha (desenhados para o Wanderboard) */
 const IC = {
+  bolt: '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
   note: '<path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/>',
   todo: '<path d="M4 6l2 2 3-3M4 13l2 2 3-3"/><path d="M12 7h8M12 14h8M12 20h8"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
@@ -192,6 +193,7 @@ function stamp() {
     }
     for (const [k, v] of snap) if (!cur.has(k)) { diff.push([k, v, undefined]); state.deleted[splitKey(k)[1]] = Math.max(now, (snapU.get(k) || 0) + 1); }
     diff.forEach(d => unsaved.add(d[0]));
+    if (!restoring && !EMBED) { const gone = diff.filter(d => d[2] === undefined); if (gone.length) document.dispatchEvent(new CustomEvent('entities-removed', { detail: gone.map(d => [d[0], d[1]]) })); }
     if (diff.length && !restoring) { undoStack.push(diff); if (undoStack.length > 100) undoStack.shift(); redoStack.length = 0; }
   } else for (const c of COLLS) for (const e of Object.values(state[c])) e.u ||= now;
   snap = cur; readU();
@@ -411,6 +413,7 @@ function guessHeight(it) {
   if (it.type === 'todo') return 70 + it.tasks.length * 28;
   if (it.type === 'image') return it.w * 1.3;
   if (it.type === 'map') return 330;
+  if (it.type === 'link' && (it.img || it.thumb)) return 290;
   if (it.type === 'note') return 40 + lines(it.html) * 21;
   return 150;
 }
@@ -568,12 +571,17 @@ function lazyImage(img, id) {
   if (imgRatio.has(id)) img.style.aspectRatio = imgRatio.get(id);
   imgWatch.observe(img);
 }
+// cartões brancos seguem o aspeto da app (claro ou escuro); os de cor ficam sempre claros, com texto escuro
+function paintColor(el, c) {
+  const plainCard = !c || /^#fff(fff)?$/i.test(c);
+  el.style.background = plainCard ? '' : c; el.classList.toggle('tinted', !plainCard && c !== 'transparent');
+}
 function renderItem(it) {
   const el = document.createElement('div');
   el.className = `item ${it.type}` + (sel.has(it.id) ? ' sel' : '') + (it.type === 'board' && (!it.columnId || listMode()) ? ' tile' : '');
   el.dataset.id = it.id;
   el.style.left = it.x + 'px'; el.style.top = it.y + 'px'; el.style.width = it.w + 'px';
-  if (it.type !== 'column' && it.type !== 'board') el.style.background = it.color;
+  if (it.type !== 'column' && it.type !== 'board') paintColor(el, it.color);
 
   // (sem pega: o cartão arrasta-se de qualquer ponto, como no Milanote)
   const body = document.createElement('div'); body.className = 'body'; el.appendChild(body);
@@ -611,6 +619,11 @@ function renderItem(it) {
     body.appendChild(add);
   }
   if (it.type === 'link') {
+    if (it.img || it.thumb) {                  // fotografia da página, trazida por preview.js
+      const img = document.createElement('img'); img.className = 'lkimg'; img.alt = ''; img.referrerPolicy = 'no-referrer';
+      if (it.img) lazyImage(img, it.img); else { img.src = safeUrl(it.thumb) || ''; img.onerror = () => img.remove(); }
+      body.appendChild(img);
+    }
     body.appendChild(editable('div', esc(it.title), 'Título', e => it.title = e.textContent, 'title'));
     const lk = document.createElement('div'); lk.className = 'lk'; lk.innerHTML = icon('link');
     const a = document.createElement('a'); a.href = safeUrl(it.url) || '#'; a.target = '_blank'; a.rel = 'noopener noreferrer';
@@ -747,7 +760,7 @@ function renderItem(it) {
     COLORS.forEach(c => {
       const i = document.createElement('i'); i.style.background = c;
       i.addEventListener('pointerdown', e => e.stopPropagation());
-      i.onclick = () => { it.color = c; el.style.background = c; touch(); };
+      i.onclick = () => { it.color = c; paintColor(el, c); touch(); };
       sw.appendChild(i);
     });
     el.appendChild(sw);
@@ -1138,7 +1151,7 @@ $('#viewport').addEventListener('dblclick', e => {
 });
 
 document.addEventListener('keydown', e => {
-  if (e.target.isContentEditable || e.target.tagName === 'INPUT') {
+  if (e.target.isContentEditable || inField(e.target)) {
     if (e.key === 'Escape') e.target.blur();
     return;
   }
@@ -1206,6 +1219,15 @@ document.addEventListener('cut', e => {
    Desfazer nunca mexe no resto, nem no que entretanto chegou de outro aparelho. */
 const undoStack = [], redoStack = [];
 let restoring = false;
+const inField = t => /^(INPUT|TEXTAREA|SELECT)$/.test(t?.tagName || '');
+/* alterações feitas pela própria app (ex.: pré-visualização de um link): gravam e sincronizam, mas não contam como um passo de "Desfazer" */
+function quietly(ids, fn) {
+  flushSave();
+  const keys = ids.map(id => 'items:' + id), was = keys.map(k => snap.get(k)); fn();
+  restoring = true; stamp(); restoring = false;
+  keys.forEach((k, i) => { for (const d of [...undoStack, ...redoStack].flat()) if (d[0] === k) for (const n of [1, 2]) if (d[n] === was[i]) d[n] = snap.get(k); });
+  touch();
+}
 function flushSave() { if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; } stamp(); }
 function applyStep(diff, from, to) {
   let n = 0;
@@ -1389,7 +1411,7 @@ $('#viewport').addEventListener('drop', e => {
   if (/^https?:\/\//.test(url)) { addItem('link', p.x, p.y, { url, title: new URL(url).hostname }); render(); }
 });
 document.addEventListener('paste', e => {
-  if (!current || e.target.isContentEditable) return;
+  if (!current || e.target.isContentEditable || inField(e.target)) return;
   const files = [...e.clipboardData.files];
   if (files.length) return addImages(files);
   const t = e.clipboardData.getData('text/plain').trim(); if (!t) return;
@@ -1763,7 +1785,7 @@ window.Caderno = {
   get state() { return state; }, set state(s) { state = s; },
   touch, render: () => render(), homeId, safeHTML, safeUrl, openBoard, showHome, uid, addItem,
   setStatus, imageProgress, showImage, resetSnapshot, stamp, adopt, putImage, getImage, dbGet, dbSet, dbKeys, imgCache,
-  get current() { return current; }, readImage, undo, redo, focusItem, centerSpot, addToInbox, toast,
+  get current() { return current; }, readImage, undo, redo, focusItem, centerSpot, addToInbox, inboxId, itemsOf, boardPath, guessHeight, quietly, toast,
   resetUndo() { undoStack.length = redoStack.length = 0; }
 };
 $('#btn-paste-home').onclick = () => pasteFromClipboard();

@@ -407,7 +407,7 @@
     for (const p of list) {
       const l = prev && p.ll ? leg(prev, p.ll) : null, fix = mins(p.time);
       if (fix != null) {                                                          // hora marcada: o que vem antes ajusta-se a ela
-        const go = l && l.km > .05 ? l.min : 0; if (!rows.length) { t = fix - go; if (t > 840) lunch = true; } else if (!lunch && fix - go >= Math.max(t, 735) + 45) { const a = Math.max(t, 735); rows.push({ type: 'lunch', at: a, until: a + 60 }); lunch = true; t = a + 60; }
+        const go = l && l.km > .05 ? l.min : 0; if (!rows.length) { t = fix - go; if (t > 840) lunch = true; } else if (!lunch && t <= 900 && fix - go >= Math.max(t, 735) + 45) { const a = Math.max(t, 735); rows.push({ type: 'lunch', at: a, until: a + 60 }); lunch = true; t = a + 60; }
         if (go) rows.push({ type: 'leg', ...l, from: prev, to: p.ll }); t = rows.some(r => r.type === 'stop') ? Math.max(t + go, fix) : fix;
         rows.push({ type: 'stop', p, at: t, until: t + p.dur }); t += p.dur; prev = p.ll || prev; continue;
       }

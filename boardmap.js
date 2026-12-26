@@ -68,15 +68,26 @@
     saveGeo(); return geo[q];
   }
 
+  // um pedido que nunca responde não pode parar a procura toda
+  const late = () => { const c = new AbortController(); setTimeout(() => c.abort(), 15000); return { signal: c.signal }; };
+
   // procura com detalhes (tipo, nomes, horário), usada nas viagens; partilha o limite de 1 pedido por segundo
   async function search(q, { box = null, bounded = false, country = '', limit = 1 } = {}) {
     const wait = 1100 - (Date.now() - lastCall); lastCall = Date.now() + Math.max(0, wait);
     if (wait > 0) await new Promise(r => setTimeout(r, wait));
-    const p = new URLSearchParams({ format: 'json', limit, 'accept-language': 'pt', namedetails: 1, extratags: 1, addressdetails: 1, q });
+    const p = new URLSearchParams({ format: 'json', limit, 'accept-language': 'pt,en', namedetails: 1, extratags: 1, addressdetails: 1, q });
     if (box) { p.set('viewbox', box.join(',')); if (bounded) p.set('bounded', 1); }
     if (country) p.set('countrycodes', country);
-    try { const r = await fetch('https://nominatim.openstreetmap.org/search?' + p); return r.ok ? await r.json() : undefined; }
+    try { const r = await fetch('https://nominatim.openstreetmap.org/search?' + p, late()); return r.ok ? await r.json() : undefined; }
     catch { return undefined; }              // sem rede: tentar outra vez mais tarde
+  }
+
+  // nome da cidade onde fica um ponto
+  async function townAt(ll) {
+    const wait = 1100 - (Date.now() - lastCall); lastCall = Date.now() + Math.max(0, wait);
+    if (wait > 0) await new Promise(r => setTimeout(r, wait));
+    try { const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=10&accept-language=pt,en&lat=${ll[0]}&lon=${ll[1]}`, late()), a = (await r.json()).address || {}; return a.city || a.town || a.municipality || a.county || a.state_district || a.state || ''; }
+    catch { return undefined; }
   }
 
   /* ---------- vista ---------- */
@@ -139,5 +150,5 @@
     $('#bmap').hidden = true; document.body.classList.remove('guide-open');
   }
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#bmap').hidden) close(); });
-  window.WanderMap = { open, close, collect, geocode, search, COLORS };
+  window.WanderMap = { open, close, collect, geocode, search, townAt, COLORS };
 })();

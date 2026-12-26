@@ -1,15 +1,15 @@
 // Service worker: guarda a app em cache para funcionar offline.
-const CACHE = 'wanderboard-v28';
-const FILES = ['./', 'index.html', 'manifest.json', 'icon.svg', 'style.css', 'config.js', 'app.js', 'mobile.js', 'sync.js', 'guide.js', 'share.js', 'boardmap.js', 'booking.js', 'trip-core.js', 'trips.js', 'lib/leaflet.js', 'lib/leaflet.css',
+const CACHE = 'wanderboard-v29';
+const FILES = ['./', 'index.html', 'manifest.json', 'icon.svg', 'style.css', 'config.js', 'app.js', 'mobile.js', 'sync.js', 'guide.js', 'share.js', 'boardmap.js', 'booking.js', 'trip-core.js', 'tripfile.js', 'trips.js', 'lib/leaflet.js', 'lib/leaflet.css',
   'lib/images/layers.png', 'lib/images/layers-2x.png', 'lib/images/marker-icon.png', 'lib/images/marker-icon-2x.png', 'lib/images/marker-shadow.png'];
-// fotografias dos pins usadas nas viagens: ficam guardadas para o roteiro as mostrar sem rede (as 300 mais recentes)
+// fotografias dos pins usadas nas viagens: ficam guardadas para o roteiro as mostrar sem rede (as 800 mais recentes)
 const PINS = 'wanderboard-pins';
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).hostname !== 'i.pinimg.com') return;
   e.respondWith((async () => {
     const c = await caches.open(PINS), hit = await c.match(e.request.url); if (hit) return hit;
     const r = await fetch(e.request);
-    if (r.ok || r.type === 'opaque') e.waitUntil(c.put(e.request.url, r.clone()).then(async () => { const ks = await c.keys(); await Promise.all(ks.slice(0, Math.max(0, ks.length - 300)).map(k => c.delete(k))); }).catch(() => {}));
+    if (r.ok || r.type === 'opaque') e.waitUntil(c.put(e.request.url, r.clone()).then(async () => { const ks = await c.keys(); await Promise.all(ks.slice(0, Math.max(0, ks.length - 800)).map(k => c.delete(k))); }).catch(() => {}));
     return r;
   })());
 });

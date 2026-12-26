@@ -30,40 +30,47 @@
     'mejores mejor que hacer donde viaje viajes ruta lugares fotografia como para por com con em no na nos nas um uma os as se mais ' +
     'january february march april may june july august september october november december janeiro fevereiro marco abril maio junho julho agosto setembro outubro novembro dezembro').split(' '));
   const isNoise = w => w !== 'Sé' && (NOISE.has(norm(w)) || /^\d+$/.test(w) || /^(i|that|it|you|we|they|here|there|don|let|what)['’]\p{L}+$/iu.test(w));
-  const TYPE = /^(se|museu|museum|museo|musee|igreja|church|catedral|cathedral|castelo|castle|palacio|palace|ponte|bridge|torre|tower|parque|park|jardim|jardin|jardins|garden|gardens|praia|beach|mercado|market|miradouro|cafe|restaurante|restaurant|bar|templo|temple|lago|lake|monte|mount|praca|plaza|square|rua|street|avenida|livraria|bookstore|estacao|station|teatro|theatre|theater|galeria|gallery|ilha|island|mosteiro|monastery|capela|chapel|bairro|padaria|pastelaria|gelataria|gelateria|trattoria|bakery|zoo|aquario|aquarium|cascata|waterfall|falls)$/;
+  const TYPE = /^(se|museu|museum|museo|musee|igreja|church|catedral|cathedral|castelo|castle|palacio|palace|ponte|bridge|torre|tower|parque|park|jardim|jardin|jardins|garden|gardens|praia|beach|mercado|market|miradouro|cafe|restaurante|restaurant|bar|templo|temple|lago|lake|monte|mount|praca|plaza|square|rua|street|avenida|livraria|bookstore|estacao|station|teatro|theatre|theater|galeria|gallery|ilha|island|mosteiro|monastery|capela|chapel|bairro|padaria|pastelaria|gelataria|gelateria|trattoria|bakery|zoo|aquario|aquarium|cascata|waterfall|falls|library|biblioteca|cave|caves|gruta|grottoes|pagoda|wall|muralha|town|village|mountain|mountains|canyon|gorge|tower|hall|terraces|shrine|fort|fortress)$/;
+  // palavras do dia a dia que também fazem parte de nomes: "Great Wall", "Summer Palace", "Forbidden City"
+  const HEAD = /^(great|summer|winter|old|new|ancient|first|city|world)$/, TAIL = /^(city|town|street|world|market)$/;
   function trimName(words) {
     while (words.length && (isNoise(words[0]) || JOIN.has(norm(words[0])))) {
+      if (HEAD.test(norm(words[0])) && words[1] && TYPE.test(norm(words[1])) && !/^(town|village)$/.test(norm(words[1]))) break;
       // artigos que fazem parte do nome ("La Boqueria", "The Shed") ficam
       if (JOIN.has(norm(words[0])) && /^(la|le|les|el|los|las|the)$/i.test(words[0]) && /^\p{Lu}/u.test(words[0]) && words[1] && !isNoise(words[1])) break;
       words.shift();
     }
-    while (words.length && !(words.length === 2 && /^\d{1,3}$/.test(words[1])) && (isNoise(words[words.length - 1]) || JOIN.has(norm(words[words.length - 1])))) words.pop();
+    while (words.length && !(words.length === 2 && /^\d{1,3}$/.test(words[1])) && !(words.length > 1 && TAIL.test(norm(words[words.length - 1])) && !isNoise(words[0])) && (/^[&+]$/.test(words[words.length - 1]) || isNoise(words[words.length - 1]) || JOIN.has(norm(words[words.length - 1])))) words.pop();
     return words;
   }
-  /* devolve os nomes mais prováveis, do mais para o menos seguro. `skip`: nomes do próprio destino. */
-  function candidates(text, skip = new Set(), max = 5) {
+  /* devolve os nomes mais prováveis, do mais para o menos seguro. `skip`: nomes do próprio destino.
+     Com `full`, devolve { name, score, list: veio de um 📍 ou de uma lista, weak: é só um palpite }. */
+  function candidates(text, skip = new Set(), max = 5, full = false) {
     const out = [], seen = new Set();
     const put = (s, score) => {
-      const words = trimName(s.replace(/[“”"«»*_~]/g, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean));
+      const words = trimName(s.replace(/\s*[(（][^)）]*[)）]?/g, ' ').replace(/[“”"«»*_~]/g, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean));
       const name = words.join(' ').replace(/(['’]s)?[.,'’]+$|['’]s$/, ''), k = norm(name);
       const rest = k.split(' ').filter(w => !skip.has(w) && !JOIN.has(w));               // "Colorful Porto", "Porto Portugal": só o destino
       if (!rest.length || (rest.length === 1 && rest[0] !== k && k.split(' ').some(w => skip.has(w)) && !TYPE.test(rest[0]))) return;
-      if (k.length < 4 || name.length > 70 || words.length > 8 || seen.has(k) || skip.has(k)) return;
-      if (words.length === 1 && TYPE.test(k)) return;                       // só "Museu" ou "Praia" não chega
-      seen.add(k); out.push({ name, score: score + Math.min(words.length, 4) * .1 + (words.some(w => TYPE.test(norm(w))) ? .5 : 0) });
+      if (k.length < (/\p{Script=Han}/u.test(k) ? 2 : 4) || name.length > 70 || words.length > 8 || seen.has(k) || skip.has(k)) return;
+      if (s.includes('@') || (words.length === 1 && TYPE.test(k))) return;                       // só "Museu" ou "Praia" não chega
+      seen.add(k); out.push({ name, weak: score < .5, list: score >= 2, score: score + Math.min(words.length, 4) * .1 + (words.some(w => TYPE.test(norm(w))) ? .5 : 0) });
     };
-    let t = String(text || '').replace(/https?:\/\/\S+|\bwww\.\S+|\b[\w-]+\.(?:com|net|org|pt|es|fr|eu|co\.uk)\b/gi, ' ')
+    let t = String(text || '').normalize('NFKC').replace(/^.{0,80}? (?:on|no|en) Instagram:/i, ' ').replace(/https?:\/\/\S+|\bwww\.\S+|\b[\w-]+\.(?:com|net|org|pt|es|fr|eu|co\.uk)\b/gi, ' ')
       .replace(/\b(?:photo by|foto de|by|via|por:)\s+@?\p{Lu}[\p{L}_]*(?:\s+\p{Lu}[\p{L}]*)*/gu, '\n')          // créditos: "by Rui Videira"
       .replace(/\p{L}+(?:[-\/]\p{L}+)+/gu, w => w.split(/[-\/]/).some(x => skip.has(norm(x))) ? w.replace(/[-\/]/g, '\n') : w.replace(/\//g, '\n')).replace(/\r/g, '');
+    const tags = [];                                                        // etiquetas em minúsculas: #forbiddencity, #zhouzhuang
     for (const m of t.matchAll(/#([\p{L}\p{N}]+)/gu)) {                      // #LivrariaLello
       const w = m[1].replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2'); if (w.includes(' ')) put(w, .8);
+      else if (/^\p{Ll}{5,}$/u.test(w) && !isNoise(w) && tags.length < 6) tags.push(w);
     }
     t = t.replace(/#[\p{L}\p{N}_]+/gu, '\n');
-    for (const m of t.matchAll(/(?:📍|📌|🗺️?)\s*([^\n|•,#]{3,70})/gu)) put(m[1].split(/\s[-–—]\s/)[0], 3);
+    for (const m of t.matchAll(/(?:📍|📌|🗺️?)\s*([^\n|•,#📍📌]{2,70})/gu)) put(m[1].split(/\s[-–—]\s/)[0], 3);
     for (const line of t.split(/\n/)) {
       const m = /^\s*(?:\d{1,2}\s*[.)\-–:]|[-•*✓→])\s*(.{3,80})$/u.exec(line);        // listas: "3. Torre dos Clérigos"
       if (m) put(m[1].split(/\s[-–—:]\s|:|,|\(/)[0], 2);
     }
+    const low = !/\p{Lu}/u.test(t) && t.trim().split(/\s+/).length < 16;             // legenda curta escrita toda em minúsculas
     for (let seg of t.replace(/\p{Extended_Pictographic}/gu, '\n').split(/[\n|•·;:!?()\[\]“”"]|\.\s|,|\s[-–—~]\s/)) {
       seg = seg.trim(); if (!seg) continue;
       const letters = seg.replace(/[^\p{L}]/gu, '');
@@ -83,8 +90,25 @@
         else { flush(); at0 = false; }
       }
       flush();
+      if (low) for (const part of seg.split(/(?:^|\s)(?:in|at|to|near|em|no|na|en|from|with|for|is|are|and|by)(?=\s|$)/i)) {     // "temple of heaven", "chengdu at night"
+        const w = part.trim().split(/\s+/).filter(Boolean); while (w.length > 1 && (skip.has(norm(w[w.length - 1])) || /^(analog|aesthetic|night|vibes|sunset|sunrise|moments)$/.test(w[w.length - 1]))) w.pop();
+        if (w.length && w.length < 6) put(w.join(' '), .1);
+      }
+      for (const m of seg.length <= 24 ? seg.matchAll(/\p{Script=Han}{2,10}/gu) : []) put(m[0], .4);
     }
-    return out.sort((a, b) => b.score - a.score).slice(0, max).map(c => c.name);
+    if (low && !out.length) { const n = new Map(); for (const w of norm(t).split(' ')) if (w.length > 4 && !skip.has(w) && !isNoise(w) && !TYPE.test(w)) n.set(w, (n.get(w) || 0) + 1); [...n].sort((a, b) => b[1] - a[1]).slice(0, 3).forEach(([w]) => put(w, .02)); }
+    for (const w of tags) {
+      const m = /^(?:the)?(\p{L}{4,}?)(city|town|wall|temple|palace|museum|garden|park|tower|bridge|mountain|lake)(?:of\p{L}+)?$/u.exec(w);
+      put(m ? m[1] + ' ' + m[2] : w, m ? .3 : .05);
+    }
+    const res = out.sort((a, b) => b.score - a.score).slice(0, max); return full ? res : res.map(c => c.name);
+  }
+  // o endereço do artigo às vezes diz o que a fotografia não diz: ".../shenzhen-natural-history-museum-building"
+  function slugNames(url) {
+    let u; try { u = new URL(url); } catch { return ''; } if (/instagram|tiktok|pinterest|youtube|facebook|twitter|^x\.com|google/.test(u.hostname)) return '';
+    const part = u.pathname.split('/').filter(x => /^[a-z\d]+(-[a-z\d]+){1,14}$/i.test(x)).pop(); if (!part) return '';
+    const w = part.split('-').filter(x => !/^\d+$/.test(x)).map(x => x.charAt(0).toUpperCase() + x.slice(1)); let end = -1; w.forEach((x, i) => { if (TYPE.test(norm(x))) end = i; });
+    return end > 0 && end < 6 ? w.slice(0, end + 1).join(' ') : '';
   }
   // o resultado do mapa corresponde mesmo ao nome procurado?
   function nameMatches(query, names) {
@@ -97,7 +121,7 @@
 
   /* ---------- tipo de lugar e tempo de visita ---------- */
   const KINDS = {
-    museu: ['🖼️', 'Museu', 120], comer: ['🍽️', 'Comer', 75], cafe: ['☕', 'Café', 45], vista: ['🌅', 'Miradouro', 30], jardim: ['🌳', 'Parque', 75], praia: ['🏖️', 'Praia', 150],
+    cidade: ['🏙️', 'Cidade', 180], museu: ['🖼️', 'Museu', 120], comer: ['🍽️', 'Comer', 75], cafe: ['☕', 'Café', 45], vista: ['🌅', 'Miradouro', 30], jardim: ['🌳', 'Parque', 75], praia: ['🏖️', 'Praia', 150],
     igreja: ['⛪', 'Templo ou igreja', 45], monumento: ['🏛️', 'Monumento', 75], diversao: ['🎡', 'Diversão', 210], compras: ['🛍️', 'Compras', 60], terra: ['🏘️', 'Vila ou bairro', 180],
     natureza: ['⛰️', 'Natureza', 120], praca: ['📍', 'Praça ou rua', 30], outro: ['📍', 'Lugar', 60]
   };
@@ -116,6 +140,11 @@
     if (/^place\/(square)|^highway\/|bridge/.test(t)) return 'praca';
     if (/^place\/|^boundary\//.test(t)) return 'terra';
     if (/^historic\/|castle|palace|attraction|artwork|theatre|tower|library/.test(t)) return 'monumento';
+    return 'outro';
+  }
+  function kindByName(name) {
+    const n = norm(name);
+    for (const [re, k] of [[/museu|museum|gallery|galeria/, 'museu'], [/cafe|coffee|bakery|padaria/, 'cafe'], [/restaurant|noodle|hotpot|dumpling|bar\b/, 'comer'], [/temple|templo|church|igreja|pagoda|monastery|shrine|mosque/, 'igreja'], [/park|garden|jardim|parque/, 'jardim'], [/mountain|cave|lake|river|canyon|waterfall|forest/, 'natureza'], [/mall|market|shop|bookstore|livraria|mercado/, 'compras'], [/town|village|old street|district/, 'terra'], [/view|lookout|miradouro/, 'vista'], [/palace|tower|wall|castle|library/, 'monumento']]) if (re.test(n)) return k;
     return 'outro';
   }
   // horário no formato do OpenStreetMap ("Tu-Su 10:00-18:00; Mo off"): aberto nesse dia? null = não se sabe
@@ -151,6 +180,75 @@
     if (d < 1.8) return { km: d, min: Math.round(d / 4.6 * 60), how: 'walk' };
     if (d < 30) return { km: d, min: Math.round(10 + d / 22 * 60), how: 'transit' };
     return { km: d, min: Math.round(30 + d / 75 * 60), how: 'far' };
+  }
+
+  /* ---------- viagens por várias cidades ---------- */
+  // de uma cidade para outra, porta a porta: o mais rápido entre comboio e avião, com as esperas incluídas
+  function hop(a, b) {
+    const d = km(a, b) / 1.3; if (d < 20) return { km: d, min: 0, how: '' };
+    const land = 90 + d * 1.2 / (d < 150 ? 90 : 210) * 60, air = d < 400 ? Infinity : 240 + d / 750 * 60;
+    return { km: d, min: Math.round(Math.min(land, air) / 5) * 5, how: air < land ? 'avião ou comboio rápido' : 'comboio ou carro' };
+  }
+  /* junta os lugares em zonas (uma cidade e o que se visita a partir dela). `seeds`: cidades que já se conhecem { name, ll } */
+  function zones(places, seeds = [], reach = 130) {
+    const Z = seeds.map(s => ({ ...s, seed: true, list: [] })), mid = l => [0, 1].map(x => l.reduce((s, p) => s + p.ll[x], 0) / l.length);
+    const loose = [];
+    for (const p of places) { let z = null, d = reach; for (const c of Z) { const x = km(c.ll, p.ll); if (x < d) { d = x; z = c; } } z ? z.list.push(p) : loose.push(p); }
+    // os outros agrupam-se à volta dos sítios com mais lugares por perto
+    while (loose.length) {
+      const near = loose.map(a => loose.filter(b => km(a.ll, b.ll) < reach * .75)); let k = 0; near.forEach((n, i) => { if (n.length > near[k].length) k = i; });
+      const list = near[k], town = list.find(p => p.kind === 'cidade'); Z.push({ name: '', ll: town ? town.ll : mid(list), list });
+      for (const p of list) loose.splice(loose.indexOf(p), 1);
+    }
+    return Z;
+  }
+  const worth = p => (p.kind === 'cidade' ? .6 : 1) + (p.must ? 6 : 0) + Math.min(1, (p.pics || 0) * .25);
+  /* escolhe as cidades, a ordem e os dias em cada uma. Z: zonas com `list`; from/to: índices da chegada e da partida;
+     want: { [índice]: { in, days } } é o que a pessoa pediu. O tempo de viagem sai do dia em que se muda de cidade. */
+  function chooseRoute(Z, days, { from = 0, to = 0, want = {} } = {}) {
+    const D = days.length, cum = [0], stop = Date.now() + 900; days.forEach((d, i) => cum.push(cum[i] + d.cap));
+    const V = Z.map(z => { let t = 0, v = 0, n = 0; return z.list.slice().sort((a, b) => worth(b) / (b.dur + 25) - worth(a) / (a.dur + 25) || a.dur - b.dur).sort((a, b) => !!b.must - !!a.must).map(p => ({ t: t += p.dur + 25, v: v += worth(p), n: ++n })); });
+    const gain = (z, m) => { let r = { t: 0, v: 0, n: 0 }; for (const x of V[z]) { if (x.t > m + 30) break; r = x; } return { n: r.n, v: r.v - Math.max(0, (m - r.t) / 540 - .5) * .8 }; };        // dias sem nada para ver também custam
+    const H = Z.map(a => Z.map(b => hop(a.ll, b.ll).min)), memo = new Map(), round = from === to;
+    // melhor divisão dos dias por esta sequência de cidades
+    function split(seq) {
+      const key = seq.join(); if (memo.has(key)) return memo.get(key);
+      const n = seq.length; let best = null;
+      if (n <= D) {
+        const f = Array.from({ length: n + 1 }, () => Array(D + 1).fill(null)); f[0][0] = { v: 0, n: 0, prev: null };
+        for (let i = 0; i < n; i++) { const z = seq[i], fix = want[z]?.days, back = round && n > 1 && i === n - 1 ? H[z][to] : 0, inn = i ? H[seq[i - 1]][z] : 0;
+          for (let a = i; a < D; a++) { const base = f[i][a]; if (!base) continue;
+            for (let b = a + 1; b <= D - (n - 1 - i); b++) {
+              if (i === n - 1 && b < D) continue; if (fix && b - a !== fix && !(n === 1)) continue;
+              const m = cum[b] - cum[a] - inn - back, g = gain(z, m), v = base.v + g.v - (m < 0 ? 3 : 0);
+              if (!f[i + 1][b] || v > f[i + 1][b].v + 1e-9) f[i + 1][b] = { v, n: base.n + g.n, prev: base, a, b };
+            } } }
+        const e = f[n][D]; if (e) { let trip = 0; for (let i = 1; i < n; i++) trip += H[seq[i - 1]][seq[i]]; if (round && n > 1) trip += H[seq[n - 1]][to];
+          const parts = []; for (let x = e; x.prev; x = x.prev) parts.unshift([x.a, x.b]); best = { seq, parts, n: e.n, trip, v: e.v - trip / 60 * .6 - (n - 1) * 1.2 }; }
+      }
+      memo.set(key, best); return best;
+    }
+    const ends = round ? [from] : [from, to];
+    const insert = (seq, z) => { let b = null; for (let i = 1; i <= seq.length - (round ? 0 : 1); i++) { const r = split([...seq.slice(0, i), z, ...seq.slice(i)]); if (r && (!b || r.v > b.v)) b = r; } return b; };
+    let cur = split(ends) || (delete want[from]?.days, delete want[to]?.days, split(ends)) || split([to]) || { seq: [to], parts: [[0, D]], n: 0, trip: 0, v: 0 };
+    const other = Z.map((_, i) => i).filter(i => !ends.includes(i)), refused = [];
+    for (const z of other.filter(i => want[i]?.in)) { const r = insert(cur.seq, z); if (r) cur = r; else refused.push(z); }
+    const free = other.filter(i => want[i]?.in == null && Z[i].list.length);
+    for (let again = true; again && Date.now() < stop;) {
+      again = false; let best = cur;
+      for (const z of free) if (!cur.seq.includes(z)) { const r = insert(cur.seq, z); if (r && r.v > best.v + .3) best = r; }
+      for (const z of cur.seq) if (free.includes(z)) { const rest = cur.seq.filter(x => x !== z), r = split(rest); if (r && r.v > best.v + .1) best = r;
+        for (const y of free) if (!cur.seq.includes(y)) { const q = insert(rest, y); if (q && q.v > best.v + .3) best = q; } }
+      for (let i = 1; i < cur.seq.length - 1; i++) { const z = cur.seq[i], r = insert(cur.seq.filter(x => x !== z), z); if (r && r.v > best.v + .1) best = r; }
+      if (best !== cur) { cur = best; again = true; }
+    }
+    // o que ficou de fora: quanto custava incluir
+    const out = other.filter(z => !cur.seq.includes(z) && Z[z].list.length).map(z => {
+      const r = insert(cur.seq, z), k = r ? r.seq.indexOf(z) : -1, near = cur.seq.reduce((a, b) => km(Z[b].ll, Z[z].ll) < km(Z[a].ll, Z[z].ll) ? b : a);
+      let days = 0, gets = 0; if (r) { const [a, b] = r.parts[k], see = e => gain(z, cum[e] - cum[a] - H[r.seq[k - 1]][z]).n; gets = see(b); days = b - a; while (days > 1 && see(a + days - 1) === gets) days--; }
+      return { z, near, km: Math.round(km(Z[near].ll, Z[z].ll) / 1.3), extra: r ? Math.max(0, r.trip - cur.trip) : null, days, gets, net: r ? r.n - cur.n : 0 };
+    });
+    return { stops: cur.seq.map((z, i) => ({ z, a: cur.parts[i][0], b: cur.parts[i][1], hop: i ? hop(Z[cur.seq[i - 1]].ll, Z[z].ll) : null })), back: round && cur.seq.length > 1 ? hop(Z[cur.seq[cur.seq.length - 1]].ll, Z[to].ll) : null, trip: cur.trip, out, refused };
   }
 
   /* ---------- horas disponíveis em cada dia ---------- */
@@ -222,7 +320,7 @@
      mexendo o menos possível no que já estava combinado. O que não cabe fica sem dia. */
   function optimise(places, days, { home = null, force = false } = {}) {
     const D = days.length, stop = Date.now() + 1500, P = places.filter(p => p.ll), NONE = -1;
-    const near = home && P.length && km(home, P[0].ll) < 25000 ? home : null, homeFor = list => near && list.length && Math.min(...list.map(p => km(near, p.ll))) < 60 ? near : null;
+    const near = home && P.length && km(home, P[0].ll) < 25000 ? home : null, homeFor = list => near && list.length && Math.min(...list.map(p => km(near, p.ll))) < 170 ? near : null;
     const idx = new Map(days.map((d, i) => [d.date, i])), at = new Map(), memo = new Map(), key = list => list.map(p => p.id).sort().join();
     const tour = list => { const k = key(list); let r = memo.get(k); if (!r) { const h = homeFor(list), o = orderTour(list, h); r = { o, t: tourMin(o, h), c: list.length ? [0, 1].map(x => list.reduce((s, p) => s + p.ll[x], 0) / list.length) : null }; memo.set(k, r); } return r; };
     const fits = P.map(p => days.map(d => (p.notOn || []).includes(d.date) ? 5000 : hoursOn(p.hours, d.date)?.open === false ? 260 : 0));
@@ -319,5 +417,8 @@
     return { user: parts[0], board };
   }
 
-  window.TripCore = { norm, iso, toDate, datesBetween, mins, clock, span, candidates, nameMatches, KINDS, kindOf, hoursOn, km, leg, dayWindows, orderTour, optimise, timeline, pinterestRef };
+  // números de pins num texto, página guardada ou ficheiro exportado
+  const pinIds = t => [...new Set([...String(t || '').matchAll(/pin(?:\\?\/|%2F)(?:[^\s"'<>\/]*--)?(\d{8,20})/gi)].map(m => m[1]))];
+
+  window.TripCore = { isType: w => TYPE.test(norm(w)), hop, kindByName, zones, chooseRoute, pinIds, slugNames, norm, iso, toDate, datesBetween, mins, clock, span, candidates, nameMatches, KINDS, kindOf, hoursOn, km, leg, dayWindows, orderTour, optimise, timeline, pinterestRef };
 })();

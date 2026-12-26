@@ -1,5 +1,5 @@
 // Service worker: guarda a app em cache para funcionar offline.
-const CACHE = 'wanderboard-v31';
+const CACHE = 'wanderboard-v32';
 const FILES = ['./', 'index.html', 'manifest.json', 'icon.svg', 'style.css', 'config.js', 'app.js', 'mobile.js', 'sync.js', 'guide.js', 'share.js', 'boardmap.js', 'booking.js', 'trip-core.js', 'tripfile.js', 'trips.js', 'lib/leaflet.js', 'lib/leaflet.css',
   'lib/images/layers.png', 'lib/images/layers-2x.png', 'lib/images/marker-icon.png', 'lib/images/marker-icon-2x.png', 'lib/images/marker-shadow.png'];
 // fotografias dos pins usadas nas viagens: ficam guardadas para o roteiro as mostrar sem rede (as 800 mais recentes)

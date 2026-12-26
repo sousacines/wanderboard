@@ -2,15 +2,17 @@
 <html lang="pt-PT">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client https://apis.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style https://apis.google.com https://www.gstatic.com; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://www.googleapis.com https://content.googleapis.com https://apis.google.com https://accounts.google.com/gsi/ https://api.open-meteo.com https://archive-api.open-meteo.com https://open.er-api.com https://nominatim.openstreetmap.org https://widgets.pinterest.com; frame-src https://accounts.google.com/gsi/ https://accounts.google.com https://docs.google.com https://drive.google.com https://content.googleapis.com https://maps.google.com https://www.google.com; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client https://apis.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style https://apis.google.com https://www.gstatic.com; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://www.googleapis.com https://content.googleapis.com https://apis.google.com https://accounts.google.com/gsi/ https://api.open-meteo.com https://archive-api.open-meteo.com https://open.er-api.com https://nominatim.openstreetmap.org https://widgets.pinterest.com https://www.youtube.com https://i.ytimg.com https://vimeo.com https://i.vimeocdn.com https://open.spotify.com https://*.spotifycdn.com https://i.scdn.co https://www.tiktok.com https://*.wikipedia.org https://upload.wikimedia.org; frame-src https://accounts.google.com/gsi/ https://accounts.google.com https://docs.google.com https://drive.google.com https://content.googleapis.com https://maps.google.com https://www.google.com; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>Wanderboard</title>
 <meta name="theme-color" content="#ffffff">
+<script src="theme.js?v=1798322400"></script>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=1798308000">
+<link rel="stylesheet" href="style.css?v=1798322400">
+<link rel="stylesheet" href="extra.css?v=1798322400">
 </head>
 <body>
 <header id="topbar">
@@ -34,7 +36,8 @@
   <button data-add="note" data-ic="note">Nota</button>
   <button data-add="link" data-ic="link" class="xtra">Link</button>
   <button data-add="todo" data-ic="todo">Tarefas</button>
-  <button data-add="board" data-ic="board">Quadro</button>
+  <button id="tb-capture" data-ic="bolt" title="Captura rápida (C)">Captar</button>
+  <button data-add="board" data-ic="board" class="xtra">Quadro</button>
   <button data-add="column" data-ic="column" class="xtra">Coluna</button>
   <button data-add="table" data-ic="table" class="xtra">Tabela</button>
   <button data-add="map" data-ic="map" class="xtra">Mapa</button>
@@ -93,7 +96,11 @@
   <button data-act="trip">Novo quadro a partir de um modelo…</button>
   <button data-act="paste">Colar o que copiei</button>
   <button data-act="open-shared">Abrir quadro partilhado comigo…</button>
+  <button data-act="m-capture">Captura rápida…</button>
+  <div class="mh">Aspeto</div>
+  <button data-act="m-theme">Modo escuro: desligado</button>
   <div class="mh">Dados</div>
+  <button data-act="m-trash">Lixo (últimos 30 dias)…</button>
   <button data-act="sync">Google Drive (sincronização)…</button>
   <button data-act="export">Descarregar cópia de segurança</button>
   <button data-act="import">Restaurar cópia de segurança…</button>
@@ -177,21 +184,39 @@
   <div id="off-bar"><i></i></div>
   <div class="row"><span class="spacer"></span><button class="primary" value="ok">Fechar</button></div>
 </form></dialog>
+<dialog id="cap-dlg"><form method="dialog">
+  <h2>Captura rápida</h2>
+  <textarea id="cap-text" rows="4" aria-label="O que queres guardar" placeholder="Uma ideia, um link, ou uma lista com um hífen em cada linha"></textarea>
+  <div id="cap-pics"></div>
+  <div class="cap-tools"><button type="button" id="cap-paste">Colar</button><button type="button" id="cap-photo">Fotografia</button></div>
+  <label>Guardar em<select id="cap-to"></select></label>
+  <div class="row"><span class="spacer"></span><button type="button" id="cap-cancel">Cancelar</button><button type="button" id="cap-save" class="primary">Guardar</button></div>
+  <input type="file" id="cap-file" accept="image/*" multiple hidden>
+</form></dialog>
+<dialog id="trash-dlg"><form method="dialog">
+  <h2>Lixo</h2>
+  <p class="muted">O que apagaste neste aparelho nos últimos 30 dias.</p>
+  <div id="trash-list"></div>
+  <div class="row"><span class="spacer"></span><button value="ok">Fechar</button></div>
+</form></dialog>
 <section id="guide" hidden></section>
 <section id="bmap" hidden></section>
 <section id="tripapp" hidden></section>
-<script src="config.js?v=1798308000"></script>
-<script src="app.js?v=1798308000"></script>
-<script src="mobile.js?v=1798308000"></script>
-<script src="sync.js?v=1798308000"></script>
+<script src="config.js?v=1798322400"></script>
+<script src="app.js?v=1798322400"></script>
+<script src="mobile.js?v=1798322400"></script>
+<script src="sync.js?v=1798322400"></script>
+<script src="capture.js?v=1798322400"></script>
+<script src="preview.js?v=1798322400"></script>
+<script src="trash.js?v=1798322400"></script>
 <link rel="stylesheet" href="lib/leaflet.css">
 <script src="lib/leaflet.js"></script>
-<script src="boardmap.js?v=1798308000"></script>
-<script src="booking.js?v=1798308000"></script>
-<script src="share.js?v=1798308000"></script>
-<script src="guide.js?v=1798308000"></script>
-<script src="trip-core.js?v=1798308000"></script>
-<script src="tripfile.js?v=1798308000"></script>
-<script src="trips.js?v=1798308000"></script>
+<script src="boardmap.js?v=1798322400"></script>
+<script src="booking.js?v=1798322400"></script>
+<script src="share.js?v=1798322400"></script>
+<script src="guide.js?v=1798322400"></script>
+<script src="trip-core.js?v=1798322400"></script>
+<script src="tripfile.js?v=1798322400"></script>
+<script src="trips.js?v=1798322400"></script>
 </body>
 </html>

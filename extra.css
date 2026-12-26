@@ -1,0 +1,58 @@
+/* Captura rápida, lixo, pré-visualização de links e modo escuro */
+#cap-text{display:block;width:100%;min-height:104px;padding:12px;border:1px solid var(--line2);border-radius:9px;font:inherit;font-size:16px;line-height:1.45;resize:vertical;background:var(--paper);color:var(--ink)}
+#cap-text:focus,#cap-to:focus{outline:2px solid var(--accent);outline-offset:1px}
+#cap-to{display:block;width:100%;min-height:44px;margin-top:6px;padding:0 10px;border:1px solid var(--line2);border-radius:9px;font:inherit;font-size:16px;font-weight:400;background:var(--paper);color:var(--ink)}
+.cap-tools{display:flex;gap:8px;margin-top:10px}.cap-tools button{flex:1;min-height:44px;border-radius:9px;background:var(--soft);font-weight:600;font-size:14px}
+#cap-dlg .row button{min-height:44px;padding:0 18px}
+dialog [hidden]{display:none!important}
+/* em cima, para o teclado do telemóvel não tapar o botão Guardar */
+@media (max-width:640px),(pointer:coarse) and (max-height:500px){#cap-dlg{margin-top:calc(10px + env(safe-area-inset-top));max-height:calc(100dvh - 20px)}}
+#cap-pics{display:flex;flex-wrap:wrap;gap:8px}#cap-pics:not(:empty){margin-top:10px}
+#cap-pics button{position:relative;width:64px;height:64px;border-radius:9px;overflow:hidden;color:#fff;font-weight:700;background:#101214}#cap-pics img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.75}
+#trash-list{max-height:55vh;overflow:auto;margin-top:8px}
+#trash-list div{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+#trash-list span{flex:1;min-width:0;overflow-wrap:anywhere;font-size:14.5px;line-height:1.35}#trash-list small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
+#trash-list button{flex:none;min-height:44px;padding:0 14px;border-radius:9px;background:var(--soft);font-weight:600;font-size:14px}
+.t-none{color:var(--muted);padding:12px 0}
+.item.link .lkimg{display:block;width:calc(100% + 28px);margin:-12px -14px 10px;aspect-ratio:16/9;object-fit:cover;border-radius:3px 3px 0 0;background:var(--soft);pointer-events:none}
+.item.link .title,.item.link .lnote{overflow-wrap:anywhere}
+@media (max-width:640px),(pointer:coarse) and (max-height:500px){body.list .item.link .lkimg{width:calc(100% + 24px);margin:-9px -12px 8px;border-radius:10px 10px 0 0}}
+
+/* ---------- modo escuro ---------- */
+:root{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark;
+  --ink:#e6e9ec;--muted:#a0a9b1;--faint:#7f8890;--bg:#15181b;--dot:#2c3237;--paper:#1f2428;--line:#31373d;--line2:#454d55;--hover:#2a3036;--soft:#2a3036;--soft2:#31383f;
+  --accent:#7fb0f5;--sel:#6aa3f0;--danger:#ff8a80;--on-ink:#15181b;--glass:rgba(31,36,40,.94);--tint:#2a3a50;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 2px 6px rgba(0,0,0,.25);--shadow-lg:0 6px 24px rgba(0,0,0,.55)}
+/* cartões de cor e páginas para imprimir ficam como em claro */
+:root[data-theme=dark] :is(.item.tinted,#print-root){color-scheme:light;color:#24292e;--ink:#24292e;--muted:#656d74;--faint:#7d858c;--paper:#ffffff;--line:rgba(20,30,40,.14);--line2:#cfd5da;--hover:rgba(20,30,40,.06);--soft:rgba(20,30,40,.06);--soft2:rgba(20,30,40,.09);--accent:#2563b8;--on-ink:#ffffff}
+:root[data-theme=dark] dialog{background:var(--paper)}
+:root[data-theme=dark] :is(dialog,.popover,#toast,#drag-ghost){border:1px solid var(--line)}
+:root[data-theme=dark] dialog input:not([type=file]){background:var(--bg);color:var(--ink)}
+:root[data-theme=dark] dialog::backdrop{background:rgba(0,0,0,.6)}
+/* texto colado de outros sites pode trazer cores feitas para fundo branco */
+:root[data-theme=dark] .item:not(.tinted) [data-ed] [style*=color],:root[data-theme=dark] .g-rt [style*=color]{color:inherit!important;background-color:transparent!important}
+:root[data-theme=dark] #trip-btn{color:#10151b}
+:root[data-theme=dark] .g-strip button.on small{color:#4c555d}
+:root[data-theme=dark] #t-toast button{color:#1d5fb8}
+:root[data-theme=dark] .t-kick,:root[data-theme=dark] .g-num,:root[data-theme=dark] .trip-card.now small,:root[data-theme=dark] .t-out>em{color:#ff9d8f}
+:root[data-theme=dark] .t-out>em.soft{color:#e8c377}
+:root[data-theme=dark] .t-acts .yes{background:#1f4531;color:#a8e6c3}:root[data-theme=dark] .t-stop.next .t-acts .yes{background:#2c7d55;color:#fff}
+:root[data-theme=dark] .t-fly{background:#22344d;color:#bcd6fa}
+:root[data-theme=dark] :is(.t-note,.g-warn){background:#3d3116;color:#f3dca6}
+:root[data-theme=dark] .t-fine{color:var(--muted)}
+:root[data-theme=dark] .t-wall button{background:var(--soft2)}
+:root[data-theme=dark] .t-leg{border-left-color:var(--line2)}
+/* guia por dia */
+:root[data-theme=dark] .g-wx{background:var(--soft)}
+:root[data-theme=dark] :is(.g-wx small,.g-sheet .muted,.g-prow label,.g-place,.g-lab,.g-card p,.g-num span,.g-add button,.g-del){color:var(--muted)}
+:root[data-theme=dark] #guide section h3{color:var(--muted)}
+:root[data-theme=dark] .g-fxline{color:#8fd6b0}
+:root[data-theme=dark] :is(.g-sheet-in,.g-prow select,.g-sheet textarea){background:var(--paper);color:var(--ink);border-color:var(--line2)}
+:root[data-theme=dark] :is(.g-entry,.g-frame,.g-del:hover){background:var(--soft)}
+:root[data-theme=dark] .g-card{border-color:var(--line)}
+:root[data-theme=dark] :is(.g-rt a,.g-maplink,.g-card a){color:var(--accent)}
+:root[data-theme=dark] .g-add .g-paste{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}:root[data-theme=dark] .g-add button:not(.g-paste):hover{color:var(--ink)}
+:root[data-theme=dark] .g-body [contenteditable="true"]:is(:hover,:focus){background:var(--soft2)}
+:root[data-theme=dark] .leaflet-popup-content-wrapper,:root[data-theme=dark] .leaflet-popup-tip{background:var(--paper);color:var(--ink)}
+@media print{:root[data-theme=dark] body.printing{background:#fff}}

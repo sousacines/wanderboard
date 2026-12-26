@@ -100,7 +100,7 @@
     const kw = keywords(day); if (!kw.length) return [];
     const res = [];
     for (const it of Object.values(C.state.items)) {
-      if (!scope.has(it.boardId) || it.id === table.id || it.type === 'column' || it.type === 'image') continue;
+      if (!scope.has(it.boardId) || it.id === table.id || it.type === 'column' || it.type === 'image' || it.type === 'place') continue;
       const tx = norm(itemText(it)); if (!tx) continue;
       const hits = kw.filter(k => tx.includes(k)).length;
       if (hits) res.push({ it, score: hits + (it.type === 'board' ? 1 : 0) });
@@ -126,7 +126,9 @@
     const q = m.route ? m.to : m.q;
     let ll = await window.WanderMap.geocode(q);
     if (!ll) { const pl = plain(day.place).split('\n')[0].replace(/[|→].*$/, '').trim(); if (pl) ll = await window.WanderMap.geocode(pl); }
-    if (!ll) return null;
+    return ll ? weatherAt(ll, day) : null;
+  }
+  async function weatherAt(ll, day) {
     const ds = iso(day.date), today = new Date(); today.setHours(12, 0, 0, 0);
     const ahead = Math.round((day.date - today) / 864e5);
     const forecast = ahead >= 0 && ahead <= 15;
@@ -148,7 +150,7 @@
   }
   async function fillWeather(day, el) {
     if (!el || !navigator.onLine) return;
-    const w = await weather(day); if (!w || !el.isConnected) return;
+    const w = await (day.ll ? weatherAt(day.ll, day) : weather(day)); if (!w || !el.isConnected) return;
     el.innerHTML = `${WX[w.code] || '🌡️'} <b>${w.max}°</b> / ${w.min}°${w.rain != null ? ` · chuva ${w.rain}%` : ''}<small>${w.forecast ? 'previsão' : 'clima típico nesta data'}</small>`;
     el.hidden = false;
   }
@@ -509,6 +511,6 @@ section h3{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#8
     const ds = buildDays(t, b).map(d => d.date).filter(Boolean); if (!ds.length) return null;
     return { start: ds[0], end: ds[ds.length - 1] };
   }
-  window.WanderGuide = { tripRange, pdf: () => G && pdf(), open, close, buildDays, findItinerary, mapQuery, plain, columns, boardsUnder };
+  window.WanderGuide = { tripRange, fillWeather, pdf: () => G && pdf(), open, close, buildDays, findItinerary, mapQuery, plain, columns, boardsUnder };
 })();
 if (window.Caderno?.state) window.Caderno.render();

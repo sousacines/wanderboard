@@ -40,7 +40,7 @@
     }
     const scope = new Set(W.boardsUnder(bid));
     Object.values(C.state.items).forEach(it => {
-      if (!scope.has(it.boardId)) return;
+      if (!scope.has(it.boardId) || it.type === 'place') return;
       if (it.type === 'map' && it.place) add(it.place, it.place, null, 'card', { id: it.id });
       if (it.type === 'link' && /google\.[^/]+\/maps|maps\.app\.goo|goo\.gl\/maps/.test(it.url || '')) {
         const at = (it.url.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || []);
@@ -66,6 +66,17 @@
       geo[q] = j[0] ? [+j[0].lat, +j[0].lon] : null;
     } catch { return undefined; }            // sem rede: tentar outra vez mais tarde
     saveGeo(); return geo[q];
+  }
+
+  // procura com detalhes (tipo, nomes, horário), usada nas viagens; partilha o limite de 1 pedido por segundo
+  async function search(q, { box = null, bounded = false, country = '', limit = 1 } = {}) {
+    const wait = 1100 - (Date.now() - lastCall); lastCall = Date.now() + Math.max(0, wait);
+    if (wait > 0) await new Promise(r => setTimeout(r, wait));
+    const p = new URLSearchParams({ format: 'json', limit, 'accept-language': 'pt', namedetails: 1, extratags: 1, addressdetails: 1, q });
+    if (box) { p.set('viewbox', box.join(',')); if (bounded) p.set('bounded', 1); }
+    if (country) p.set('countrycodes', country);
+    try { const r = await fetch('https://nominatim.openstreetmap.org/search?' + p); return r.ok ? await r.json() : undefined; }
+    catch { return undefined; }              // sem rede: tentar outra vez mais tarde
   }
 
   /* ---------- vista ---------- */
@@ -128,5 +139,5 @@
     $('#bmap').hidden = true; document.body.classList.remove('guide-open');
   }
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#bmap').hidden) close(); });
-  window.WanderMap = { open, close, collect, geocode };
+  window.WanderMap = { open, close, collect, geocode, search, COLORS };
 })();

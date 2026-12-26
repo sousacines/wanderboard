@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<!-- Lê um quadro público do Pinterest. O Pinterest só responde através de um script; para esse script nunca chegar aos
+     dados da app, corre aqui, numa moldura isolada (sandbox, sem acesso à origem), que só devolve texto. -->
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://widgets.pinterest.com">
+<script>
+addEventListener('message', function (e) {
+  if (e.source !== parent || !e.data || !/^[\w%.~\/?=&-]+$/.test(e.data.path || '')) return;
+  var id = e.data.id, sent = false;
+  function reply(m) { if (!sent) { sent = true; m.id = id; parent.postMessage(m, '*'); } }
+  window.wbPins = function (j) { try { reply({ json: JSON.stringify(j) }); } catch (x) { reply({ error: 'format' }); } };
+  var s = document.createElement('script');
+  s.src = 'https://widgets.pinterest.com/v3/pidgets/' + e.data.path + (e.data.path.indexOf('?') < 0 ? '?' : '&') + 'callback=wbPins';
+  s.onerror = function () { reply({ error: 'network' }); };
+  s.onload = function () { setTimeout(function () { reply({ error: 'format' }); }, 50); };
+  document.head.appendChild(s);
+});
+parent.postMessage({ ready: true }, '*');
+</script>

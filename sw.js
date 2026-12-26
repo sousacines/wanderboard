@@ -1,7 +1,8 @@
 // Service worker: guarda a app em cache para funcionar offline.
-const CACHE = 'wanderboard-v22';
-const FILES = ['./', 'index.html', 'manifest.json', 'icon.svg', 'style.css', 'config.js', 'app.js', 'sync.js', 'guide.js', 'share.js', 'boardmap.js', 'booking.js', 'lib/leaflet.js', 'lib/leaflet.css'];
-self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
+const CACHE = 'wanderboard-v24';
+const FILES = ['./', 'index.html', 'manifest.json', 'icon.svg', 'style.css', 'config.js', 'app.js', 'sync.js', 'guide.js', 'share.js', 'boardmap.js', 'booking.js', 'lib/leaflet.js', 'lib/leaflet.css',
+  'lib/images/layers.png', 'lib/images/layers-2x.png', 'lib/images/marker-icon.png', 'lib/images/marker-icon-2x.png', 'lib/images/marker-shadow.png'];
+self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 // Partilhar para a app (Android): guarda o que chegou e abre a app, que o põe na Caixa de entrada.
@@ -22,11 +23,14 @@ self.addEventListener('fetch', e => {
     return Response.redirect('./?shared=1', 303);
   })());
 });
-// Rede primeiro (para receber atualizações), cache se estiver offline.
+// Cópia local primeiro: a app abre logo, sem rede ou com rede fraca.
+// As versões novas chegam todas juntas numa cache nova: em cada publicação é preciso mudar o número de CACHE.
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
-  e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(r => {
-    const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return r;
-  }).catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || caches.match('index.html'))));
+  e.respondWith((async () => {
+    const c = await caches.open(CACHE);
+    const hit = await c.match(e.request.mode === 'navigate' ? 'index.html' : e.request, { ignoreSearch: true });
+    return hit || fetch(e.request);
+  })());
 });

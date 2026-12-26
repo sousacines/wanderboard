@@ -68,7 +68,7 @@
     if (keep) st.boards[rootId] = { ...st.boards[rootId], parentId: keep.parentId, share: keep.share };
     const clean = window.CadernoSync.merge(st, { boards: {}, items: {}, arrows: {}, deleted: {} });
     if (keep) clean.boards[rootId] = { ...clean.boards[rootId], parentId: keep.parentId, share: keep.share };
-    C.state = clean; C.resetSnapshot();
+    C.adopt(clean);
   }
 
   /* ---------- Drive ---------- */
@@ -276,7 +276,8 @@
   setupDialog();
   // link recebido por email: #abrir=<pasta>
   function fromLink() {
-    const m = location.hash.match(/^#abrir=([\w-]{10,80})$/); if (!m) return;
+    const m = (window.WanderStartHash || location.hash).match(/^#abrir=([\w-]{10,80})$/); if (!m) return;
+    window.WanderStartHash = '';
     history.replaceState(null, '', location.pathname + location.search);
     const dlg = $('#share-dlg');
     openDialog(null); dlg.dataset.folder = m[1];

@@ -3,29 +3,37 @@
 'use strict';
 
 /* ---------- armazenamento ---------- */
+// O endereço de chegada é guardado já: o arranque limpa-o, e o login da Google (#access_token) e os convites (#abrir) são lidos depois.
+window.WanderStartHash = location.hash;
 const DB_NAME = 'wanderboard', STORE = 'kv';
+let dbConn = null;            // ligação reutilizada, para a última gravação ser imediata quando a app fecha
 function idb() {
-  return new Promise((res, rej) => {
+  return dbConn ||= new Promise((res, rej) => {
     const r = (window.__idbFactory || indexedDB).open(DB_NAME, 2);
     r.onupgradeneeded = () => {
       if (!r.result.objectStoreNames.contains(STORE)) r.result.createObjectStore(STORE);
       if (!r.result.objectStoreNames.contains('img')) r.result.createObjectStore('img');
     };
-    r.onsuccess = () => res(r.result);
-    r.onerror = () => rej(r.error);
+    r.onsuccess = () => { const db = r.result; db.onclose = () => { dbConn = null; }; db.onversionchange = () => { db.close(); dbConn = null; }; res(db); };
+    r.onerror = () => { dbConn = null; rej(r.error); };
   });
 }
+// o iPhone pode cortar a ligação com a app em segundo plano: nesse caso abre outra
+async function dbTx(store, mode) {
+  try { return (await idb()).transaction(store, mode); }
+  catch (e) { dbConn = null; return (await idb()).transaction(store, mode); }
+}
 async function dbGet(key, store = STORE) {
-  const db = await idb();
+  const tx = await dbTx(store, 'readonly');
   return new Promise((res, rej) => {
-    const t = db.transaction(store).objectStore(store).get(key);
+    const t = tx.objectStore(store).get(key);
     t.onsuccess = () => res(t.result); t.onerror = () => rej(t.error);
   });
 }
 async function dbKeys(store) {
-  const db = await idb();
+  const tx = await dbTx(store, 'readonly');
   return new Promise((res, rej) => {
-    const t = db.transaction(store).objectStore(store).getAllKeys();
+    const t = tx.objectStore(store).getAllKeys();
     t.onsuccess = () => res(t.result); t.onerror = () => rej(t.error);
   });
 }
@@ -42,9 +50,8 @@ async function getImage(id) {
   return imgCache.get(id);
 }
 async function dbSet(key, val, store = STORE) {
-  const db = await idb();
+  const tx = await dbTx(store, 'readwrite');
   return new Promise((res, rej) => {
-    const tx = db.transaction(store, 'readwrite');
     tx.objectStore(store).put(val, key);
     tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error);
   });
@@ -108,38 +115,82 @@ function touch() {
   if (EMBED) return;                         // modo de importação embutido: nunca grava o estado
   state.updatedAt = Date.now();
   setStatus('A guardar…');
-  if (restoring) { clearTimeout(saveTimer); }
-  else { clearTimeout(saveTimer); }
-  saveTimer = setTimeout(async () => {
-    saveTimer = null;
-    recordUndo();
-    stamp();
-    await dbSet('state', state);
-    setStatus('Guardado');
-    document.dispatchEvent(new CustomEvent('state-saved'));
-  }, 400);
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveNow, 400);
 }
+async function saveNow() {
+  clearTimeout(saveTimer); saveTimer = null;
+  stamp();
+  const keys = [...unsaved];
+  try { await dbSet('state', state); keys.forEach(k => unsaved.delete(k)); if (!unsaved.size) localStorage.removeItem(PENDING); }
+  catch (e) { console.error(e); setStatus('Erro ao guardar neste aparelho'); return; }
+  setStatus('Guardado');
+  document.dispatchEvent(new CustomEvent('state-saved'));
+}
+/* ao fechar ou trocar de app, guardar já o que ainda estava à espera. O IndexedDB pode não ter tempo de acabar,
+   por isso as últimas alterações ficam também no localStorage (imediato) e são repostas no arranque seguinte. */
+const PENDING = 'wanderboard.pending', unsaved = new Set();
+function saveOnExit() {
+  if (!saveTimer) return;
+  stamp();
+  const list = [...unsaved].map(k => { const [c, id] = splitKey(k); return [c, id, state[c][id] || null, state.deleted[id] || 0]; });
+  try { localStorage.setItem(PENDING, JSON.stringify(list)); } catch (e) { console.warn('pending', e); }
+  saveNow();
+}
+function takePending() {
+  let list = []; try { list = JSON.parse(localStorage.getItem(PENDING)) || []; } catch {}
+  state.deleted ||= {};
+  for (const [c, id, e, t] of list) {
+    if (!COLLS.includes(c)) continue;
+    const old = state[c][id];
+    if (e) { if (!old || (e.u || 0) > (old.u || 0)) state[c][id] = e; }
+    else if (t && (!old || t >= (old.u || 0))) { delete state[c][id]; state.deleted[id] = Math.max(t, state.deleted[id] || 0); }
+  }
+}
+window.addEventListener('pagehide', saveOnExit);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveOnExit(); });
 /* marca cada entidade alterada com u (hora) e regista apagados — usado na fusão entre aparelhos */
-let snap = null;
+let snap = null, snapU = new Map();
 const COLLS = ['boards', 'items', 'arrows'];
 function snapshot() {
   const m = new Map();
   for (const c of COLLS) for (const e of Object.values(state[c])) { const { u, ...rest } = e; m.set(c + ':' + e.id, JSON.stringify(rest)); }
   return m;
 }
+const splitKey = k => { const i = k.indexOf(':'); return [k.slice(0, i), k.slice(i + 1)]; };
+function readU() { snapU = new Map(); for (const c of COLLS) for (const e of Object.values(state[c])) snapU.set(c + ':' + e.id, e.u || 0); }
 function stamp() {
-  const now = Date.now(), cur = snapshot();
+  const now = Date.now(), cur = snapshot(), diff = [];
   state.deleted ||= {};
   if (snap) {
-    for (const [k, v] of cur) if (snap.get(k) !== v) { const [c, id] = k.split(':'); state[c][id].u = now; }
-    for (const k of snap.keys()) if (!cur.has(k)) state.deleted[k.split(':')[1]] = now;
+    // a hora nova é sempre maior do que a anterior, mesmo que o relógio deste aparelho esteja atrasado
+    for (const [k, v] of cur) if (snap.get(k) !== v) {
+      const [c, id] = splitKey(k); diff.push([k, snap.get(k), v]);
+      state[c][id].u = Math.max(now, (snapU.get(k) || 0) + 1, (state.deleted[id] || 0) + 1);
+    }
+    for (const [k, v] of snap) if (!cur.has(k)) { diff.push([k, v, undefined]); state.deleted[splitKey(k)[1]] = Math.max(now, (snapU.get(k) || 0) + 1); }
+    diff.forEach(d => unsaved.add(d[0]));
+    if (diff.length && !restoring) { undoStack.push(diff); if (undoStack.length > 100) undoStack.shift(); redoStack.length = 0; }
   } else for (const c of COLLS) for (const e of Object.values(state[c])) e.u ||= now;
-  snap = cur;
+  snap = cur; readU();
 }
-function resetSnapshot() { snap = snapshot(); }
+function resetSnapshot() { snap = snapshot(); readU(); }
+/* recebe o resultado da sincronização sem trocar os objetos que já estão no ecrã:
+   assim, o que se está a escrever nesse momento continua a ir para os dados certos */
+function adopt(next) {
+  for (const c of COLLS) for (const [id, n] of Object.entries(next[c])) {
+    const old = state[c][id]; if (!old || old === n) continue;
+    if (old.tasks && n.tasks) { const byId = new Map(old.tasks.map(t => [t.id, t])); n.tasks = n.tasks.map(t => { const o = byId.get(t.id); return o ? Object.assign(o, t) : t; }); }
+    for (const k of Object.keys(old)) if (!(k in n)) delete old[k];
+    next[c][id] = Object.assign(old, n);
+  }
+  state = next; resetSnapshot();
+}
 const $ = s => document.querySelector(s);
 function setStatus(t) {
   const s = $('#status'); if (!s) return;
+  // não esconder o aviso de que é preciso voltar a ligar ao Drive só porque se gravou uma alteração neste aparelho
+  if (s.classList.contains('need') && /^(Guardado|A guardar)/.test(t)) return;
   const need = /Toca para sincronizar/.test(t);
   s.textContent = need ? 'Sincronizar' : t;
   s.className = need ? 'need' : /Erro/.test(t) ? 'err' : /A sincronizar|A guardar/.test(t) ? 'busy' : /Offline/.test(t) ? 'off' : 'ok';
@@ -1048,27 +1099,27 @@ document.addEventListener('cut', e => {
 });
 
 /* ---------- desfazer / refazer ---------- */
+/* cada passo guarda só os cartões que mudaram: [chave, antes, depois].
+   Desfazer nunca mexe no resto, nem no que entretanto chegou de outro aparelho. */
 const undoStack = [], redoStack = [];
-const undoJSON = () => JSON.stringify({ boards: state.boards, items: state.items, arrows: state.arrows }, (k, v) => (k === 'u' || k === 'view') ? undefined : v);
-let lastJSON = null;
-function recordUndo() {                       // chamado a cada gravação
-  const cur = undoJSON();
-  if (lastJSON !== null && cur !== lastJSON && !restoring) { undoStack.push(lastJSON); if (undoStack.length > 100) undoStack.shift(); redoStack.length = 0; }
-  lastJSON = cur;
-}
 let restoring = false;
-function restore(json) {
-  const d = JSON.parse(json);
-  for (const c of ['boards', 'items', 'arrows'])
-    for (const e of Object.values(d[c])) { const old = state[c][e.id]; if (c === 'boards' && old?.view) e.view = old.view; }
-  state.boards = d.boards; state.items = d.items; state.arrows = d.arrows;
-  if (current && !state.boards[current]) return showHome();
-  restoring = true; touch(); restoring = false; lastJSON = json;
-  sel.clear(); current ? render() : renderHome();
+function flushSave() { if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; } stamp(); }
+function applyStep(diff, from, to) {
+  let n = 0;
+  for (const d of diff) {
+    if (snap.get(d[0]) !== d[from]) continue;            // mudou noutro aparelho: fica como está
+    const [c, id] = splitKey(d[0]); n++;
+    if (d[to] === undefined) delete state[c][id]; else state[c][id] = JSON.parse(d[to]);
+  }
+  for (const it of Object.values(state.items)) if (it.type === 'column') it.children = (it.children || []).filter(x => state.items[x]?.columnId === it.id);
+  for (const it of Object.values(state.items)) if (it.columnId) { const col = state.items[it.columnId]; if (!col) it.columnId = null; else if (!col.children.includes(it.id)) col.children.push(it.id); }
+  restoring = true; stamp(); restoring = false;
+  touch(); sel.clear();
+  if (current && !state.boards[current]) showHome(); else render();
+  return n;
 }
-function flushSave() { if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; recordUndo(); } }
-function undo() { flushSave(); if (!undoStack.length) return; redoStack.push(undoJSON()); restore(undoStack.pop()); }
-function redo() { flushSave(); if (!redoStack.length) return; undoStack.push(undoJSON()); restore(redoStack.pop()); }
+function undo() { flushSave(); const d = undoStack.pop(); if (!d) return; redoStack.push(d); if (!applyStep(d, 2, 1)) toast('Isto já foi alterado noutro aparelho'); }
+function redo() { flushSave(); const d = redoStack.pop(); if (!d) return; undoStack.push(d); if (!applyStep(d, 1, 2)) toast('Isto já foi alterado noutro aparelho'); }
 
 function focusItem(id) {
   select({ kind: 'item', id });
@@ -1554,6 +1605,7 @@ $('#file-backup').onchange = async e => {
   } catch { alert('Este ficheiro não é uma cópia de segurança válida.'); }
 };
 window.addEventListener('hashchange', () => {
+  if (!state) return;                          // ainda a arrancar: o arranque lê o endereço
   const id = location.hash.slice(1);
   if (id && state.boards[id] && id !== current) openBoard(id);
   if (!id && state.boards[current]?.kind !== 'home') showHome();
@@ -1563,11 +1615,17 @@ window.addEventListener('hashchange', () => {
 (async function init() {
   try { state = await dbGet('state'); } catch (e) { console.error(e); }
   if (!state) { state = emptyState(); }
-  stamp(); if (!EMBED) await dbSet('state', state); lastJSON = undoJSON();
+  if (!EMBED) takePending();
+  stamp(); if (!EMBED) { await dbSet('state', state); localStorage.removeItem(PENDING); }
   if (ensureHome()) touch();
   const h = location.hash.slice(1);
   if (h && state.boards[h]) openBoard(h); else showHome();
-  if ('serviceWorker' in navigator && !EMBED) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && !EMBED) {
+    const had = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) toast('Versão nova pronta: aparece quando voltares a abrir a app'); });
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+  if (!EMBED) navigator.storage?.persist?.().catch(() => {});   // pedir ao sistema para não apagar os dados com pouco espaço
   drainShared();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) drainShared(); });
   window.addEventListener('online', () => setStatus('Guardado'));
@@ -1578,9 +1636,9 @@ window.addEventListener('hashchange', () => {
 window.Caderno = {
   get state() { return state; }, set state(s) { state = s; },
   touch, render: () => render(), homeId, safeHTML, safeUrl, openBoard, showHome, uid, addItem,
-  setStatus, resetSnapshot, stamp, putImage, getImage, dbGet, dbSet, dbKeys, imgCache,
+  setStatus, resetSnapshot, stamp, adopt, putImage, getImage, dbGet, dbSet, dbKeys, imgCache,
   get current() { return current; }, readImage, undo, redo, focusItem, centerSpot, addToInbox, toast,
-  resetUndo() { undoStack.length = redoStack.length = 0; lastJSON = undoJSON(); }
+  resetUndo() { undoStack.length = redoStack.length = 0; }
 };
 $('#btn-paste-home').onclick = () => pasteFromClipboard();
 $('#tb-paste').onclick = () => pasteFromClipboard();

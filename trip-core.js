@@ -119,6 +119,13 @@
       return hit.length / need.length >= .6 && (!own.length || hit.length / own.length >= .34); });
   }
 
+  // as palavras próprias de um nome estão todas no outro? (sem contar "museu", "templo" nem o nome da cidade)
+  function sameName(a, b, towns = new Set()) {
+    const own = n => norm(n).split(' ').filter(w => (w.length > 1 || /\p{Script=Han}/u.test(w)) && !JOIN.has(w) && !TYPE.test(w) && !towns.has(w)), A = own(a), B = own(b);
+    if (!A.length || !B.length) return false; const [s, l] = A.length <= B.length ? [A, B] : [B, A], hit = s.filter(w => l.includes(w)).length;
+    return hit === s.length && hit / l.length >= .5;
+  }
+
   /* ---------- tipo de lugar e tempo de visita ---------- */
   const KINDS = {
     cidade: ['🏙️', 'Cidade', 180], museu: ['🖼️', 'Museu', 120], comer: ['🍽️', 'Comer', 75], cafe: ['☕', 'Café', 45], vista: ['🌅', 'Miradouro', 30], jardim: ['🌳', 'Parque', 75], praia: ['🏖️', 'Praia', 150],
@@ -326,7 +333,7 @@
     const fits = P.map(p => days.map(d => (p.notOn || []).includes(d.date) ? 5000 : hoursOn(p.hours, d.date)?.open === false ? 260 : 0));
     const pi = new Map(P.map((p, i) => [p.id, i])), prev = P.map(p => idx.has(p.day) ? idx.get(p.day) : NONE);
     const fixed = P.map((p, i) => p.lock && prev[i] !== NONE);
-    const own = (p, d) => { const i = pi.get(p.id); return d === NONE ? 260 + p.dur * 2 + (p.must ? 1500 : 0) : fits[i][d] + (!force && prev[i] !== NONE && prev[i] !== d ? 25 : 0); };
+    const own = (p, d) => { const i = pi.get(p.id); return d === NONE ? 260 + p.dur * 2 + 20 * Math.min(20, p.pics?.length || 0) + (p.must ? 1500 : 0) : fits[i][d] + (!force && prev[i] !== NONE && prev[i] !== d ? 25 : 0); };
     const bins = days.map(() => []);
     const dayCost = (d, list) => {
       if (!list.length) return days[d].cap > 120 ? 40 : 0; const cap = days[d].cap, r = tour(list), load = r.t + list.reduce((s, p) => s + p.dur, 0);
@@ -420,5 +427,5 @@
   // números de pins num texto, página guardada ou ficheiro exportado
   const pinIds = t => [...new Set([...String(t || '').matchAll(/pin(?:\\?\/|%2F)(?:[^\s"'<>\/]*--)?(\d{8,20})/gi)].map(m => m[1]))];
 
-  window.TripCore = { isType: w => TYPE.test(norm(w)), hop, kindByName, zones, chooseRoute, pinIds, slugNames, norm, iso, toDate, datesBetween, mins, clock, span, candidates, nameMatches, KINDS, kindOf, hoursOn, km, leg, dayWindows, orderTour, optimise, timeline, pinterestRef };
+  window.TripCore = { sameName, isType: w => TYPE.test(norm(w)), hop, kindByName, zones, chooseRoute, pinIds, slugNames, norm, iso, toDate, datesBetween, mins, clock, span, candidates, nameMatches, KINDS, kindOf, hoursOn, km, leg, dayWindows, orderTour, optimise, timeline, pinterestRef };
 })();

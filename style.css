@@ -623,4 +623,12 @@ body.list #toolbar [data-tool=arrow]{display:none!important}
 #t-view header{display:flex;align-items:center;gap:12px;padding:6px 6px 6px 16px}#t-view header b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#t-view header button{width:44px;height:44px;font-size:18px;color:#fff}
 .t-roll{flex:1;min-height:0;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}.t-roll figure{flex:0 0 100%;margin:0;scroll-snap-align:center;display:grid;place-items:center;min-height:0;height:100%}.t-roll img{max-width:100%;max-height:100%;object-fit:contain;min-height:0}
 #t-view footer{display:flex;gap:8px;padding:10px 12px;justify-content:center;flex-wrap:wrap}#t-view footer>*{min-height:44px;padding:0 14px;border-radius:9px;background:#2a2e33;color:#fff;font-weight:600;font-size:14px;display:inline-flex;align-items:center;text-decoration:none}#t-view [hidden]{display:none!important}
+/* fotografias por lugar (v30) */
+@media (max-width:480px){.t-tabs button{font-size:13.5px;padding:0 2px}}
+.t-wall{columns:2;column-gap:6px}.t-wall button{display:block;width:100%;padding:0;margin:0 0 6px;border-radius:10px;overflow:hidden;background:#dfe3e6;min-height:60px;break-inside:avoid}.t-wall img{display:block;width:100%;height:auto}
+@media (min-width:641px){.t-wall{columns:3}}
+.t-mood h2{font-size:22px;letter-spacing:-.015em;margin:26px 2px 4px}.t-mood h2 small{font-size:13.5px;font-weight:500;color:var(--muted);letter-spacing:0;margin-left:4px}.t-mood section{margin-bottom:20px}
+.t-name{display:flex;align-items:baseline;gap:8px;width:100%;min-height:44px;text-align:left;padding:10px 2px 6px}.t-name b{font-size:16px}.t-name small{color:var(--muted);font-size:13px}.t-mood .t-in{background:#fff;margin-top:4px}
+.t-head{display:flex;align-items:center;gap:10px;margin:-4px 0 10px}#tripapp .t-head .tx b{font-size:19px}.t-head button{width:44px;height:44px;font-size:17px;flex:none}
+.t-more{margin-top:16px}.t-more summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}.t-quick{margin-top:8px}
 @media (prefers-reduced-motion:reduce){#t-toast{transition:none}.t-job i{animation-duration:2.4s}}

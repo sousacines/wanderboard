@@ -55,10 +55,11 @@
   const askedFor = (b, ll) => (b.tripWant || []).findIndex(w => X.km(w.ll, ll) < 100);
   function nameOf(z) {
     const l = z.all || z.list; if (z.name) return z.name; const c = l.find(p => p.kind === 'cidade' && X.km(p.ll, z.ll) < 60) || l.find(p => p.kind === 'cidade'); if (c) return c.name;
+    const n = {}; for (const p of l) { const q = C.state.items[p.id]; if (q?.src?.startsWith('guia:') && q.addr) n[q.addr] = (n[q.addr] || 0) + 1; } const said = Object.keys(n).sort((x, y) => n[y] - n[x])[0]; if (said) return said;   // o ficheiro de lugares já traz a cidade
     const k = geo['@' + z.ll.map(x => x.toFixed(1)).join()]; return k || '';
   }
   function plan(b, { force = false, fresh = false } = {}) {
-    const td = today(), all = placesOf(b.id).filter(p => p.status === 'todo' && p.ll), ps = all.filter(p => !p.out); let left = 0; b.tripBase = b.tripStart;
+    const td = today(), all = placesOf(b.id).filter(p => p.status === 'todo' && p.ll), ps = all.filter(p => !p.out && !p.abroad); let left = 0; b.tripBase = b.tripStart;
     if (!X.dayWindows(tripOf(b), new Date()).some(d => d.date >= td)) return null;
     const put = (list, days, home) => { const use = covered(list), res = X.optimise(use, days, { home, force });
       for (const p of list) { const r = res.get(p.id) || { day: null, ord: 0 }; if ((p.day || null) !== r.day || p.ord !== r.ord) { p.day = r.day; p.ord = r.ord; } if (!r.day) { if (use.includes(p)) left++; p.lock = false; } } };
@@ -111,7 +112,7 @@
   const nearest = (b, o) => b.tripRoute.stops.reduce((a, s) => X.km(s.ll, o.ll) < X.km(a.ll, o.ll) ? s : a).name;
   // porque é que um lugar está sem dia
   function why(b, p) {
-    if (p.out) return 'Tiraste-o do roteiro.'; const z = zoneOut(b, p); if (z) return `Fora de rota: fica a ${z.km} km ${nearest(b, z) ? 'de ' + nearest(b, z) : 'da cidade mais próxima do roteiro'}.`;
+    if (p.abroad) return `Não entra na viagem (${p.abroad}).`; if (p.out) return 'Tiraste-o do roteiro.'; const z = zoneOut(b, p); if (z) return `Fora de rota: fica a ${z.km} km ${nearest(b, z) ? 'de ' + nearest(b, z) : 'da cidade mais próxima do roteiro'}.`;
     if (!b.tripStart) return ''; const stops = b.tripRoute?.stops, st = stops?.reduce((a, s) => X.km(s.ll, p.ll) < X.km(a.ll, p.ll) ? s : a), td = today();
     const ds = windows(b).filter(d => d.date >= td && (!st || d.date >= st.from && d.date <= st.to)), base = b.tripStay?.ll && X.km(b.tripStay.ll, p.ll) < 400 ? b.tripStay.ll : st?.ll || b.tripGeo?.ll, name = st?.name || b.tripDest;
     if (p.kind === 'cidade') return 'Já tens lugares marcados nesta cidade.';
@@ -162,7 +163,7 @@
   // um nome só em caracteres que não se leem dá lugar ao que o pin dizia
   const legible = (n, q) => q && !/\p{Script=Latin}/u.test(n) && /\p{Script=Latin}/u.test(q) ? q : n;
   const kindFor = (r, q) => { const k = X.kindOf(r.class, r.type); if (!/^(jardim|terra|outro|praca)$/.test(k)) return k; const n = X.kindByName(namesOf(r).concat(q || '').join(' ')); return n === 'outro' ? k : n; };
-  const slim = (r, q) => ({ name: legible(isCity(r) ? r.name.replace(/ (City|County)$/, '') : r.name || r.display_name.split(',')[0], q), ll: [+(+r.lat).toFixed(6), +(+r.lon).toFixed(6)], kind: isCity(r) ? 'cidade' : kindFor(r, q), addr: r.display_name.split(',').slice(1, 4).join(',').trim(), hours: r.extratags?.opening_hours?.slice(0, 120) || '' });
+  const slim = (r, q) => ({ name: legible(isCity(r) ? r.name.replace(/ (City|County)$/, '') : r.name || r.display_name.split(',')[0], q), ll: [+(+r.lat).toFixed(6), +(+r.lon).toFixed(6)], kind: isCity(r) ? 'cidade' : kindFor(r, q), addr: r.display_name.split(',').slice(1, 4).join(',').trim(), hours: r.extratags?.opening_hours?.slice(0, 120) || '', aka: [...new Set([r.name, r.namedetails?.['name:en'], r.namedetails?.name, r.namedetails?.['name:pt'], r.namedetails?.['alt_name:en']].filter(Boolean))].slice(0, 4) });
   async function findDest(text) {
     const rs = await window.WanderMap.search(text, { limit: 1 }); if (rs === undefined) return undefined; const r = rs[0]; if (!r) return null;
     const [s, n, w, e] = r.boundingbox.map(Number), country = r.addresstype === 'country' || r.type === 'country' || n - s > 12 || e - w > 40;
@@ -206,14 +207,25 @@
   // onde procurar: se se chega e parte de cidades fora do destino escrito, o país inteiro
   const scope = b => { const g = b.tripGeo; return g.box && [b.tripFrom, b.tripTo].some(c => c?.ll && !(c.ll[1] > g.box[0] && c.ll[1] < g.box[2] && c.ll[0] < g.box[1] && c.ll[0] > g.box[3])) ? { ...g, box: null } : g; };
   const inside = (a, b) => (' ' + a + ' ').includes(' ' + b + ' ') || (' ' + b + ' ').includes(' ' + a + ' ');     // "São Bento" e "Estação de São Bento"
-  const sameSpot = (list, r, except) => list.find(p => p !== except && p.ll && (p.approx || r.approx ? X.norm(p.name) === X.norm(r.name) && X.km(p.ll, r.ll) < 60 : (p.kind === 'cidade') !== (r.kind === 'cidade') ? false : r.kind === 'cidade' ? X.norm(p.name) === X.norm(r.name) || X.km(p.ll, r.ll) < 8 : X.norm(p.name) === X.norm(r.name) && X.km(p.ll, r.ll) < 1.5 || X.km(p.ll, r.ll) < .4 && inside(X.norm(p.name), X.norm(r.name)) || X.km(p.ll, r.ll) < .03));
-  function fill(p, r) { Object.assign(p, { name: r.name, ll: r.ll, kind: r.kind, dur: X.KINDS[r.kind][2], addr: r.addr }); if (r.hours) p.hours = r.hours; if (r.note && !p.note) p.note = r.note; if (r.approx) p.approx = r.approx; else delete p.approx; delete p.scan; }
+  // o mesmo sítio com outro nome: "Yu Garden", "Yuyuan Garden, Shanghai" e "豫园"
+  const callsOf = p => [p.name, ...(p.aka || [])];
+  const alike = (a, b, towns) => callsOf(a).some(x => callsOf(b).some(y => X.norm(x) === X.norm(y) || X.sameName(x, y, towns)));
+  const townWords = list => new Set(list.filter(p => p.kind === 'cidade').flatMap(p => callsOf(p)).concat(board()?.tripGeo?.names || [], board()?.tripFrom?.name || '', board()?.tripTo?.name || '').flatMap(n => X.norm(n).split(' ')));
+  const sameSpot = (list, r, except) => { const towns = townWords(list); return list.find(p => p !== except && p.ll && (() => {
+    const d = X.km(p.ll, r.ll); if ((p.kind === 'cidade') !== (r.kind === 'cidade')) return false;
+    if (r.kind === 'cidade') return d < 8 || X.norm(p.name) === X.norm(r.name) && d < 60; if (p.approx || r.approx) return d < 60 && alike(p, r, towns);
+    return d < .03 || d < .4 && inside(X.norm(p.name), X.norm(r.name)) || d < 3 && alike(p, r, towns);
+  })()); };
+  function fill(p, r) { Object.assign(p, { name: r.name, ll: r.ll, kind: r.kind, dur: X.KINDS[r.kind][2], addr: r.addr }); if (r.aka?.length) p.aka = r.aka; if (r.hours) p.hours = r.hours; if (r.note && !p.note) p.note = r.note; if (r.approx) p.approx = r.approx; else delete p.approx; delete p.scan; }
   /* todas as fotografias do mesmo lugar ficam juntas: a primeira no próprio lugar, as outras em `pics` */
-  const shotsOf = p => [...(p.pic || p.img ? [{ s: p.src, pic: p.pic, img: p.img, url: p.url, text: p.text }] : []), ...(p.pics || [])];
+  const shotsOf = p => [...(p.pic || p.img ? [{ s: p.shot || p.src, pic: p.pic, img: p.img, url: p.url, text: p.text }] : []), ...(p.pics || [])];
+  // muda a capa; `shot` guarda de que pin ela veio, quando não é o pin que criou o lugar
+  function cover(p, f = {}) { for (const k of ['pic', 'img', 'url']) if (f[k]) p[k] = f[k]; else delete p[k]; if (f.s && f.s !== p.src) p.shot = f.s; else delete p.shot; }
+  const ownShots = p => shotsOf(p).filter(x => !x.many);
   function addShot(p, x) {
     if (!x.pic && !x.img || shotsOf(p).some(o => (o.s && o.s === x.s) || (o.pic && o.pic === x.pic) || (o.img && o.img === x.img))) return;
-    const shot = {}; for (const k of ['s', 'pic', 'img', 'url']) if (x[k]) shot[k] = x[k]; if (x.text) shot.text = x.text.slice(0, 200);
-    if (!p.pic && !p.img) { if (shot.pic) p.pic = shot.pic; if (shot.img) p.img = shot.img; if (shot.url && !p.url) p.url = shot.url; if (p.pic || p.img) return; }
+    const shot = {}; for (const k of ['s', 'pic', 'img', 'url']) if (x[k]) shot[k] = x[k]; if (x.text) shot.text = x.text.slice(0, 200); if (x.many) shot.many = x.many;
+    if (!p.pic && !p.img && !shot.many) { if (shot.pic) p.pic = shot.pic; if (shot.img) p.img = shot.img; if (shot.url && !p.url) p.url = shot.url; if (shot.s && shot.s !== p.src) p.shot = shot.s; return; }
     p.pics = [...(p.pics || []), shot].slice(-80); if (shot.pic) new Image().src = shot.pic;
   }
 
@@ -224,7 +236,7 @@
     change(() => {
       for (const e of entries) {
         if (e.src && known.has(e.src)) continue; known.add(e.src);
-        const p = newPlace(bid, { name: (e.name || e.text || '').replace(/\s+/g, ' ').trim().slice(0, 80), src: e.src, scan: e.exact ? 'exact' : e.keep ? 'pin' : 'text' });
+        const p = newPlace(bid, { name: (e.name || e.text || '').replace(/\s+/g, ' ').trim().slice(0, 80), src: e.src, scan: e.photo ? undefined : e.exact ? 'exact' : e.keep ? 'pin' : 'text' });
         if (e.text) p.text = e.text.slice(0, 600); if (e.pic) p.pic = e.pic; if (e.img) p.img = e.img; if (e.url) p.url = e.url; if (e.slug) p.slug = e.slug;
         if (e.ll) { p.ll = e.ll; delete p.scan; } n++;
       }
@@ -259,10 +271,10 @@
         if (!hits.length) hits.push(...towns.slice(0, 3));                       // "Shanghai, China": a fotografia fica na cidade
         const p = C.state.items[id]; if (!p || !board(bid)) { me.done++; continue; }           // apagado entretanto
         if (me.stop && !hits.length) break;
-        const all = placesOf(bid), shot = { s: p.src, pic: p.pic, img: p.img, url: p.url, text: p.text }; let own = false;
+        const all = placesOf(bid), shot = { s: p.src, pic: p.pic, img: p.img, url: p.url, text: p.text, ...(hits.length > 1 && hits[0].kind !== 'cidade' ? { many: hits.length } : {}) }; let own = false;
         for (const r of hits) {
           const dup = sameSpot(all, r, p); if (dup) { addShot(dup, shot); if (dup.kind !== 'cidade') me.more = (me.more || 0) + 1; continue; }
-          me.found++; if (own) { const { s, ...rest } = shot, n = newPlace(bid, { ...rest, src: p.src && p.src + '+' + me.found }); for (const k of ['pic', 'img', 'url', 'text']) if (!n[k]) delete n[k]; if (!n.src) delete n.src; fill(n, r); fresh.push(n.id); } else { fill(p, r); own = true; fresh.push(p.id); }
+          me.found++; if (own) { const { s, ...rest } = shot, n = newPlace(bid, { ...rest, src: p.src && p.src + '+' + me.found }); for (const k of ['pic', 'img', 'url', 'text']) if (!n[k]) delete n[k]; if (n.many) { delete n.many; delete n.pic; delete n.img; addShot(n, shot); } if (!n.src) delete n.src; fill(n, r); fresh.push(n.id); } else { fill(p, r); own = true; fresh.push(p.id); if (shot.many) { delete p.pic; delete p.img; addShot(p, shot); } }
         }
         if (!own) { if (hits.length) { p.status = 'no'; p.at = 'dup'; } else if (p.scan === 'text' && !p.pic && !p.img) delete C.state.items[id]; else if (!p.name || p.name.length > 40) p.name = ''; }      // repetido, ou texto que não era um lugar
         if (C.state.items[id]) { delete C.state.items[id].scan; if (own) keepPic(p); }
@@ -282,11 +294,29 @@
   function status() { const s = root.querySelector('.t-job span'); if (s && job) s.textContent = `A procurar no mapa: ${job.done} de ${job.total}`; }
   // o Pinterest não deixa copiar as fotografias para dentro da app; pedi-las já faz com que o service worker as guarde para usar sem rede
   const keepPic = p => { if (p?.ll) for (const x of shotsOf(p)) if (x.pic) new Image().src = x.pic; };
+  function dropShot(p, src) {
+    const l = shotsOf(p), rest = l.filter(x => x.s !== src); if (rest.length === l.length) return; const k = rest.findIndex(x => !x.many), f = k >= 0 ? rest.splice(k, 1)[0] : {};
+    if (p.src === src) p.src = src + '+' + p.id; cover(p, f); p.pics = rest;
+  }
+  // uma fotografia de um pin com vários lugares não serve de capa a nenhum deles; a página inteira de um PDF nem isso
+  function unshare(bid) {
+    const n = new Map(), ps = placesOf(bid).filter(p => p.ll), key = x => x.pic || x.img; for (const p of ps) for (const x of shotsOf(p)) n.set(key(x), (n.get(key(x)) || 0) + 1);
+    for (const p of ps) { const l = shotsOf(p); if (!l.some(x => n.get(key(x)) > 1)) continue;
+      const rest = l.filter(x => !(x.img && n.get(key(x)) > 1)).map(x => n.get(key(x)) > 1 ? { ...x, many: n.get(key(x)) } : x), k = rest.findIndex(x => !x.many), f = k >= 0 ? rest.splice(k, 1)[0] : {};
+      cover(p, f); p.pics = rest; }
+  }
+  // junta lugares repetidos que entraram com nomes diferentes
+  function mergeSame(bid) {
+    const gone = new Set(), rank = p => (p.status === 'done' ? 8 : 0) + (p.must ? 4 : 0) + (p.lock ? 2 : 0) + (p.day ? 1 : 0); let n = 0;
+    for (const p of placesOf(bid).filter(p => p.ll).sort((a, b) => rank(b) - rank(a))) { if (gone.has(p.id)) continue;
+      for (let q; (q = sameSpot(placesOf(bid).filter(x => !gone.has(x.id) && x.ll), p, p)) && q.status !== 'done';) { for (const x of shotsOf(q)) addShot(p, x); if (q.note && !p.note) p.note = q.note; q.status = 'no'; q.at = 'dup'; q.day = null; gone.add(q.id); n++; } }
+    return n;
+  }
   /* viagens da primeira versão: voltar a ler os pins que ficaram por identificar ou que foram postos de lado por serem repetidos */
-  const SCAN = 2;
+  const SCAN = 3;
   function rescan(bid) {
     const b = board(bid); if (!b || (b.tripScan || 1) >= SCAN) return;
-    change(() => { b.tripScan = SCAN; for (const p of Object.values(C.state.items)) if (p.type === 'place' && p.boardId === bid && /^(pin|item):/.test(p.src || '') && !p.ll && !p.scan && p.text) { p.status = 'todo'; p.scan = 'pin'; } });
+    change(() => { const v = b.tripScan || 1; b.tripScan = SCAN; unshare(bid); if (v < 2) for (const p of Object.values(C.state.items)) if (p.type === 'place' && p.boardId === bid && /^(pin|item):/.test(p.src || '') && !p.ll && !p.scan && p.text) { p.status = 'todo'; p.scan = 'pin'; } if (mergeSame(bid) && hasPlan(bid)) plan(b); });
   }
 
   /* ---------- Pinterest ---------- */
@@ -377,8 +407,8 @@
     if (T.tab === 'map') { const sig = JSON.stringify([T.id, T.day, T.mapAll, ps.map(p => [p.id, p.day, p.ord, p.status, p.name, p.ll])]); if (map && sig === mapSig) return; mapSig = sig; }
     if (map) { map.remove(); map = null; }
     const range = r ? short(X.iso(r.start)) + ' a ' + short(X.iso(r.end)) : 'Sem datas';
-    main.innerHTML = shell(b.title, range, `<nav class="t-tabs">${[['plan', 'Roteiro'], ...(b.tripRoute ? [['route', 'Rota']] : []), ['map', 'Mapa'], ['places', `Lugares${ps.some(p => p.ll) ? ' · ' + ps.filter(p => p.ll).length : ''}`]].map(([k, l]) => `<button data-a="tab" data-v="${k}" class="${T.tab === k ? 'on' : ''}">${l}</button>`).join('')}</nav>
-      ${T.tab === 'plan' ? planHTML(b, ps) : T.tab === 'route' ? routeHTML(b, ps) : T.tab === 'map' ? mapHTML(b, ps) : placesHTML(b, ps)}`, '<button class="g-dl" data-a="edit">Editar</button>');
+    main.innerHTML = shell(b.title, range, `<nav class="t-tabs">${[['plan', 'Roteiro'], ...(b.tripRoute ? [['route', 'Rota']] : []), ...(ps.some(p => p.ll && shotsOf(p).length) ? [['mood', 'Fotos']] : []), ['map', 'Mapa'], ['places', 'Lugares']].map(([k, l]) => `<button data-a="tab" data-v="${k}" class="${T.tab === k ? 'on' : ''}">${l}</button>`).join('')}</nav>
+      ${T.tab === 'plan' ? planHTML(b, ps) : T.tab === 'route' ? routeHTML(b, ps) : T.tab === 'mood' ? moodHTML(b, ps) : T.tab === 'map' ? mapHTML(b, ps) : placesHTML(b, ps)}`, '<button class="g-dl" data-a="edit">Editar</button>');
     const body = main.querySelector('.t-body'); if (body) body.scrollTop = top;
     main.querySelector('.g-strip .on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
     loadThumbs(main);
@@ -420,9 +450,9 @@
     const rows = tl.rows.map(r => {
       if (r.type === 'leg') return `<div class="t-leg"><span>${how(r)} · ${r.km < 1 ? Math.round(r.km * 1000 / 50) * 50 + ' m' : r.km.toFixed(1).replace('.', ',') + ' km'}</span></div>`;
       if (r.type === 'lunch') return `<div class="t-leg t-lunch"><span>Pausa para almoço</span></div>`;
-      const p = r.p, n = shotsOf(p).length, h = X.hoursOn(p.hours, T.day), hero = first && isToday; first = false;
+      const p = r.p, n = ownShots(p).length, h = X.hoursOn(p.hours, T.day), hero = first && isToday; first = false;
       return `<article class="t-stop${hero ? ' next' : ''}">${hero ? '<div class="t-kick">A seguir</div>' : ''}
-        <div class="t-row" data-a="place" data-id="${p.id}">${thumb(p)}<div class="tx"><b>${esc(p.name)}${p.must ? ' ★' : ''}</b><small>${past ? 'Por visitar' : `${X.clock(r.at)} a ${X.clock(r.until)}`}${h ? ` · <span class="${h.open ? '' : 'bad'}">${esc(h.open ? (/^\d/.test(h.text) ? 'aberto ' : '') + h.text : 'Fechado neste dia')}</span>` : ''}</small>${p.approx ? `<small>Posição aproximada, em ${esc(p.approx)}</small>` : ''}${p.note ? `<small class="note">${esc(p.note)}</small>` : ''}</div>${n > 1 ? `<button class="t-shots" data-a="shots" data-id="${p.id}" aria-label="Ver ${n} fotografias">${n} fotos</button>` : ''}</div>
+        <div class="t-row" data-a="place" data-id="${p.id}">${thumb(p)}<div class="tx"><b>${esc(p.name)}${p.must ? ' ★' : ''}</b><small>${past ? 'Por visitar' : `${X.clock(r.at)} a ${X.clock(r.until)}`}${h ? ` · <span class="${h.open ? '' : 'bad'}">${esc(h.open ? (/^\d/.test(h.text) ? 'aberto ' : '') + h.text : 'Fechado neste dia')}</span>` : ''}</small>${p.approx ? `<small>Posição aproximada, em ${esc(p.approx)}</small>` : ''}${p.note ? `<small class="note">${esc(p.note)}</small>` : ''}</div>${n > 1 ? `<button class="t-shots" data-a="place" data-id="${p.id}" aria-label="Ver ${n} fotografias">${n} fotos</button>` : ''}</div>
         <div class="t-acts"><button class="yes" data-a="done" data-id="${p.id}">Fui</button>${p.ll ? `<a href="${esc(dirUrl(p))}" target="_blank" rel="noopener noreferrer">Ir para lá</a>` : ''}<button data-a="skip" data-id="${p.id}">${isToday ? 'Hoje não deu' : past ? 'Não deu' : 'Outro dia'}</button></div></article>`;
     }).join('');
     const url = routeUrl(todo), arr = i === 0 && b.tripArr, dep = i === days.length - 1 && b.tripDep;
@@ -448,6 +478,7 @@
       return `${s.min && i ? `<div class="t-leg"><span>Cerca de ${X.span(s.min)} porta a porta, de ${esc(s.how)}</span></div>` : ''}<div class="t-city"><div class="tx"><b>${esc(s.name || 'Zona sem nome')}</b><small>${days === 1 ? short(s.from) : short(s.from) + ' a ' + short(s.to)} · ${mine === 1 ? '1 lugar' : mine + ' lugares'}</small></div>
         ${past || rt.stops.length < 2 ? `<span class="muted">${days} ${days === 1 ? 'dia' : 'dias'}</span>` : `<div class="t-step"><button data-a="days" data-v="${i}" data-d="-1" ${days < 2 ? 'disabled' : ''} aria-label="Menos um dia em ${esc(s.name)}">−</button><span>${days} ${days === 1 ? 'dia' : 'dias'}</span><button data-a="days" data-v="${i}" data-d="1" aria-label="Mais um dia em ${esc(s.name)}">+</button></div>`}
         ${ends || past ? '' : `<button class="t-drop" data-a="drop" data-v="${i}">Tirar</button>`}</div>`; }).join('');
+    const abroad = ps.filter(p => p.abroad && !p.out);
     const out = rt.out.map((o, k) => ({ o, k, l: o.ids.map(id => C.state.items[id]).filter(p => p && p.status === 'todo' && !p.out) })).filter(x => x.l.length);
     const cards = out.map(({ o, k, l }) => { const lost = Math.max(0, o.gets - o.net), all = covered(l).length;
       const verdict = o.extra == null ? 'Não cabe nas tuas datas' : o.km <= 200 ? 'Só como passeio de um dia' : o.extra >= 240 ? 'Completamente fora de rota' : o.net > 0 ? 'Possível, com mais uma mudança de cidade' : 'Perto da rota, mas sem tempo';
@@ -455,9 +486,21 @@
       return `<article class="t-out"><b>${esc(o.name || l[0].name)}</b><em class="${o.extra != null && (o.km <= 200 || o.extra < 240) ? 'soft' : ''}">${verdict}</em><p>Fica a ${o.km} km ${nearest(b, o) ? 'de ' + esc(nearest(b, o)) : 'da rota'}. ${sums}</p><div class="t-mini">${l.slice(0, 6).map(p => `<button data-a="place" data-id="${p.id}" aria-label="${esc(p.name)}">${thumb(p)}<small>${esc(p.name)}</small></button>`).join('')}</div>${l.length > 6 ? `<small class="muted">E mais ${l.length - 6}, em Lugares.</small>` : ''}${o.extra == null ? '' : `<button class="t-in" data-a="include" data-v="${k}">Incluir na mesma</button>`}</article>`; }).join('');
     return `<div class="t-body"><h3>Por onde passas</h3>${stops}${rt.back ? `<div class="t-leg"><span>Volta a ${esc(b.tripTo?.name || rt.stops[0].name)}: cerca de ${X.span(rt.back)}</span></div>` : ''}
       ${(b.tripWant || []).length ? '<div class="t-foot"><button data-a="auto">Voltar à sugestão da app</button></div>' : ''}
+      ${abroad.length ? `<h3>Fora desta viagem <span>${abroad.length}</span></h3><article class="t-out"><p>Estes pins estão no quadro, mas não ficam no destino da viagem.</p><div class="t-mini">${abroad.map(p => `<button data-a="place" data-id="${p.id}">${thumb(p)}<small>${esc(p.name)}, ${esc(p.abroad)}</small></button>`).join('')}</div></article>` : ''}
       ${cards ? `<h3>Fora de rota <span>${out.reduce((s, x) => s + x.l.length, 0)} lugares</span></h3>${cards}` : '<p class="t-empty">Todos os lugares ficam nas cidades por onde passas.</p>'}
       <p class="t-fine">As viagens entre cidades são estimativas pela distância. Confirma comboios e voos antes de marcar.</p></div>`;
   }
+  /* fotos: o moodboard da viagem, que se faz sozinho com as fotografias arrumadas por cidade e por lugar */
+  const wall = (p, l, max = 99) => `<div class="t-wall">${l.slice(0, max).map(x => `<button data-a="shots" data-id="${p.id}" data-v="${shotsOf(p).indexOf(x)}" aria-label="Ver fotografia de ${esc(p.name)}" ${x.img ? `data-timg="${esc(x.img)}"` : ''}>${x.pic ? `<img src="${esc(C.safeUrl(x.pic) || '')}" alt="" loading="lazy">` : ''}</button>`).join('')}</div>`;
+  function moodHTML(b, ps) {
+    const with_ = ps.filter(p => p.ll && ownShots(p).length), rt = b.tripRoute, groups = [], left = new Set(with_);
+    const take = (name, sub, test) => { const l = [...left].filter(test); if (!l.length) return; l.forEach(p => left.delete(p)); groups.push({ name, sub, l: l.sort((x, y) => (x.kind === 'cidade') - (y.kind === 'cidade') || ownShots(y).length - ownShots(x).length) }); };
+    take('Fora desta viagem', '', p => p.abroad); if (rt) { for (const s of rt.stops) take(s.name, `${short(s.from)} a ${short(s.to)}`, p => !zoneOut(b, p) && X.km(s.ll, p.ll) < 170); for (const o of rt.out) take(o.name, 'Fora de rota', p => o.ids.includes(p.id)); }
+    take(rt ? 'Outros' : '', '', () => true); if (groups[0]?.name === 'Fora desta viagem') groups.push(groups.shift());
+    const loose = ps.filter(p => !p.ll && !p.scan && (p.pic || p.img)).length, total = with_.reduce((n, p) => n + ownShots(p).length, 0);
+    return `<div class="t-body t-mood"><p class="t-hint">${total} fotografias em ${with_.length} lugares.${loose ? ` Há mais ${loose} sem lugar, em Lugares.` : ''}</p>${groups.map(g => `${g.name ? `<h2>${esc(g.name)}${g.sub ? ` <small>${esc(g.sub)}</small>` : ''}</h2>` : ''}${g.l.map(p => { const l = ownShots(p); return `<section><button class="t-name" data-a="place" data-id="${p.id}"><b>${esc(p.name)}${p.kind === 'cidade' ? ', cidade' : ''}</b><small>${p.status === 'done' ? 'Visitado' : p.day ? long(p.day) : ''}</small></button>${wall(p, l, 6)}${l.length > 6 ? `<button class="t-in" data-a="place" data-id="${p.id}">Ver as ${l.length} fotografias</button>` : ''}</section>`; }).join('')}`).join('')}</div>`;
+  }
+
   // mudar a rota à mão: guarda-se o pedido e refaz-se o resto à volta dele
   function wish(ll, name, set) {
     const b = board(); let r; change(() => { const w = (b.tripWant || []).slice(), i = askedFor(b, ll), old = i >= 0 ? w.splice(i, 1)[0] : { name, ll }; b.tripWant = [...w, { ...old, ...set }]; plan.dropped = false; r = plan(b, { fresh: true }); });
@@ -466,10 +509,10 @@
 
   function placesHTML(b, ps) {
     const scanN = ps.filter(p => p.scan).length, run = job?.id === b.id;
-    const located = ps.filter(p => p.ll), planned = hasPlan(b.id), free = located.filter(p => !p.day && p.status !== 'done'), away = planned ? free.filter(p => zoneOut(b, p) && !p.out) : [], cities = free.filter(p => p.kind === 'cidade' && !away.includes(p)), loose = free.filter(p => !away.includes(p) && !cities.includes(p)), unk = ps.filter(p => !p.ll && !p.scan), inPlan = located.filter(p => p.day && p.status !== 'done').sort((a, z) => a.day < z.day ? -1 : a.day > z.day ? 1 : (a.ord || 0) - (z.ord || 0)), done = ps.filter(p => p.status === 'done');
+    const located = ps.filter(p => p.ll), planned = hasPlan(b.id), free = located.filter(p => !p.day && p.status !== 'done'), away = free.filter(p => p.abroad || planned && zoneOut(b, p) && !p.out), cities = free.filter(p => p.kind === 'cidade' && !away.includes(p)), loose = free.filter(p => !away.includes(p) && !cities.includes(p)), unk = ps.filter(p => !p.ll && !p.scan), inPlan = located.filter(p => p.day && p.status !== 'done').sort((a, z) => a.day < z.day ? -1 : a.day > z.day ? 1 : (a.ord || 0) - (z.ord || 0)), done = ps.filter(p => p.status === 'done');
     const item = (p, sub) => `<div class="t-row t-li" data-a="place" data-id="${p.id}">${thumb(p)}<div class="tx"><b>${esc(p.name || 'Pin sem texto')}${p.must ? ' ★' : ''}</b><small>${esc(sub)}</small></div></div>`;
     const sec = (t, l, sub) => l.length ? `<h3>${t} <span>${l.length}</span></h3>${l.map(p => item(p, sub(p))).join('')}` : '';
-    const count = p => { const n = shotsOf(p).length; return n > 1 ? ` · ${n} fotos` : ''; }, photos = unk.filter(p => p.pic || p.img), texts = unk.filter(p => !p.pic && !p.img);
+    const count = p => { const n = ownShots(p).length; return n > 1 ? ` · ${n} fotos` : ''; }, photos = unk.filter(p => p.pic || p.img), texts = unk.filter(p => !p.pic && !p.img);
     return `<div class="t-body">
       <form class="t-add" data-f="add"><input name="q" placeholder="Acrescentar um lugar" autocomplete="off" enterkeyhint="search" aria-label="Acrescentar um lugar"><button class="primary">Procurar</button></form><div class="t-hits"></div>
       <div class="t-srcs"><button data-a="pin"><b>Pinterest</b><small>Um quadro público</small></button><button data-a="mood"><b>Moodboard</b><small>Um quadro teu</small></button><button data-a="paste"><b>Lista</b><small>Colar texto</small></button><button data-a="file"><b>Ficheiro</b><small>PDF ou página</small></button></div>
@@ -494,7 +537,7 @@
   const color = i => window.WanderMap.COLORS[i % window.WanderMap.COLORS.length];
   function drawMap(b, ps) {
     const el = root.querySelector('#t-map'); if (!window.L || !el) return;
-    const days = windows(b).map(d => d.date), all = T.mapAll || !ps.some(p => p.day === T.day), list = ps.filter(p => p.ll && (all || p.day === T.day));
+    const days = windows(b).map(d => d.date), all = T.mapAll || !ps.some(p => p.day === T.day), list = ps.filter(p => p.ll && !p.abroad && (all || p.day === T.day));
     map = L.map(el).setView(b.tripGeo?.ll || [30, 0], b.tripGeo ? 12 : 2);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
     const pts = [];
@@ -518,15 +561,18 @@
     const p = C.state.items[id]; if (!p) return; const b = board(), days = windows(b).map(d => d.date);
     const durs = [...new Set([15, 30, 45, 60, 75, 90, 120, 150, 180, 210, 240, 300, 360, 480, p.dur])].sort((a, b) => a - b), l = p.day ? byDay(placesOf(b.id), p.day).filter(x => x.status !== 'done') : [];
     const shots = shotsOf(p), mates = placesOf(b.id).filter(x => x.ll).sort((x, y) => x.name.localeCompare(y.name, 'pt')), lens = !p.ll && p.pic && C.safeUrl(p.pic);
-    const s = sheet(`${shots.length > 1 ? `<div class="t-strip">${shots.map((x, k) => `<button data-s="shot" data-v="${k}" aria-label="Fotografia ${k + 1} de ${shots.length}">${thumb({ ...x, kind: p.kind })}</button>`).join('')}</div>` : shots.length ? `<button class="t-one" data-s="shot" data-v="0" aria-label="Ver a fotografia">${thumb(p, 't-hero')}</button>` : ''}<label>Nome<input name="name" value="${esc(p.name)}"></label>
+    const look = p.ll && shots.length;
+    const s = sheet(`${look ? `<div class="t-head"><div class="tx"><b>${esc(p.name)}</b><small>${esc([p.abroad ? p.abroad : p.day ? long(p.day) : kind(p)[1], shots.length === 1 ? '1 fotografia' : shots.length + ' fotografias'].join(' · '))}</small></div><button data-s="ok" aria-label="Fechar">✕</button></div>${wall(p, shots)}
+      <div class="t-foot t-quick"><a class="btn" href="${esc(dirUrl(p))}" target="_blank" rel="noopener noreferrer">Ir para lá</a><button data-s="done">${p.status === 'done' ? 'Afinal não fui' : 'Já fui'}</button></div><details class="t-more" ${shots.length > 2 ? '' : 'open'}><summary>Dia, notas e detalhes</summary>` : shots.length ? `<button class="t-one" data-s="shot" data-v="0" aria-label="Ver a fotografia">${thumb(p, 't-hero')}</button>` : ''}<label>Nome<input name="name" value="${esc(p.name)}"></label>
       ${!p.ll ? `${p.text ? `<p class="muted">${esc(p.text)}</p>` : ''}<button class="primary wide" data-s="find">Procurar no mapa</button><div class="t-hits"></div>${shots.length && mates.length ? `<label>Ou é de um lugar que já tens<select name="join"><option value="">Escolher…</option>${mates.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></label>` : ''}${lens ? `<a class="btn wide t-lens" href="https://lens.google.com/uploadbyurl?url=${encodeURIComponent(lens)}" target="_blank" rel="noopener noreferrer">Descobrir onde é com o Google Lens</a>` : ''}` : `<p class="muted">${esc([kind(p)[1], p.addr].filter(Boolean).join(' · '))}${p.hours ? `<br>Horário: ${esc(p.hours)}` : ''}${p.approx ? `<br>O mapa não conhece este sítio: usei a posição de ${esc(p.approx)}.` : ''}${!p.day && p.status !== 'done' && hasPlan(b.id) ? `<br><b>${esc(why(b, p))}</b>` : ''}</p>
       <div class="t-two"><label>Dia<select name="day"><option value="">Sem dia</option>${days.map(d => `<option value="${d}" ${d === p.day ? 'selected' : ''}>${long(d)}</option>`).join('')}</select></label><label>Tempo de visita<select name="dur">${durs.map(d => `<option value="${d}" ${d === p.dur ? 'selected' : ''}>${X.span(d)}</option>`).join('')}</select></label></div>
       <label class="g-chk"><input type="checkbox" name="must" ${p.must ? 'checked' : ''}> Imperdível: entra primeiro no roteiro</label>
       <label class="g-chk"><input type="checkbox" name="lock" ${p.lock ? 'checked' : ''} ${p.day ? '' : 'disabled'}> Fixo neste dia: a otimização não o muda</label>`}
       <label>Notas<textarea name="note" placeholder="Bilhetes, o que pedir, a que horas ir…">${esc(p.note || '')}</textarea></label>
       <div class="t-foot">${p.ll ? `<a class="btn" href="${esc(mapsUrl(p))}" target="_blank" rel="noopener noreferrer">Google Maps</a>` : ''}${p.url && C.safeUrl(p.url) ? `<a class="btn" href="${esc(C.safeUrl(p.url))}" target="_blank" rel="noopener noreferrer">Ver pin</a>` : ''}
-        ${p.day && l.length > 1 && l.includes(p) ? '<button data-s="up">Mais cedo</button><button data-s="down">Mais tarde</button>' : ''}<button data-s="done">${p.status === 'done' ? 'Afinal não fui' : 'Já fui'}</button><button class="danger" data-s="del">Remover</button></div>
-      <div class="row"><span class="spacer"></span><button class="primary" data-s="ok">Fechar</button></div>`);
+        ${p.day && l.length > 1 && l.includes(p) ? '<button data-s="up">Mais cedo</button><button data-s="down">Mais tarde</button>' : ''}${look ? '' : `<button data-s="done">${p.status === 'done' ? 'Afinal não fui' : 'Já fui'}</button>`}<button class="danger" data-s="del">Remover</button></div>
+      ${p.ll && mates.length > 1 ? `<label>É o mesmo sítio que<select name="join"><option value="">Nenhum</option>${mates.filter(x => x !== p).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></label>` : ''}
+      ${look ? '</details>' : '<div class="row"><span class="spacer"></span><button class="primary" data-s="ok">Fechar</button></div>'}`);
     loadThumbs(s);
     s.addEventListener('change', e => {
       const n = e.target.name, v = e.target.value, q = C.state.items[id]; if (!q) return; if (n === 'join') return v && join(q, C.state.items[v], s);
@@ -537,7 +583,7 @@
       }); draw();
     });
     s.addEventListener('click', async e => {
-      const a = e.target.closest('[data-s]')?.dataset.s; if (!a) return;
+      const w = e.target.closest('.t-wall button'); if (w) return viewer(id, +w.dataset.v); const a = e.target.closest('[data-s]')?.dataset.s; if (!a) return;
       if (a === 'ok') return s.remove(); if (a === 'shot') return viewer(id, +e.target.closest('[data-s]').dataset.v); if (a === 'done') { s.remove(); return visited(id); }
       if (a === 'up' || a === 'down') return move(id, a === 'up' ? -1 : 1);
       if (a === 'del') { s.remove(); change(() => { const q = C.state.items[id]; if (q.src) { q.status = 'no'; q.day = null; } else delete C.state.items[id]; }); draw(); return toast(`${p.name || 'Pin'} removido.`, true); }
@@ -547,7 +593,7 @@
   // a fotografia passa para um lugar que já existe
   function join(p, to, s) {
     if (!p || !to) return; s.remove(); change(() => { for (const x of shotsOf(p)) addShot(to, x); if (p.src) { p.status = 'no'; p.at = 'dup'; p.day = null; } else delete C.state.items[p.id]; });
-    draw(); toast(`Fotografia junta a ${to.name}.`, true);
+    draw(); toast(p.ll ? `${p.name} e ${to.name} são agora o mesmo lugar.` : `Fotografia junta a ${to.name}.`, true);
   }
   // fotografias em ecrã inteiro, para copiar o ângulo no sítio
   function viewer(id, k = 0) {
@@ -555,14 +601,14 @@
     const v = document.createElement('div'); v.id = 't-view'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-label', 'Fotografias de ' + p.name);
     v.innerHTML = `<header><b>${esc(p.name || 'Fotografia')}</b><span></span><button aria-label="Fechar">✕</button></header><div class="t-roll">${l.map(x => `<figure ${x.img ? `data-timg="${esc(x.img)}"` : ''}>${x.pic ? `<img src="${esc(C.safeUrl(x.pic) || '')}" alt="">` : ''}</figure>`).join('')}</div><footer><a target="_blank" rel="noopener noreferrer">Ver pin</a>${l.length > 1 ? '<button data-v="cover">Usar como capa</button><button data-v="off">Não é deste lugar</button>' : ''}</footer>`;
     root.appendChild(v); const roll = v.querySelector('.t-roll'), at = () => Math.max(0, Math.min(l.length - 1, Math.round(roll.scrollLeft / roll.clientWidth)));
-    const show = () => { const x = l[at()], a = v.querySelector('footer a'), u = x.url && C.safeUrl(x.url); v.querySelector('span').textContent = l.length > 1 ? `${at() + 1} de ${l.length}` : ''; a.hidden = !u; if (u) a.href = u; };
+    const show = () => { const x = l[at()], a = v.querySelector('footer a'), u = x.url && C.safeUrl(x.url); v.querySelector('span').textContent = l.length > 1 ? `${at() + 1} de ${l.length}` : ''; a.hidden = !u; if (u) a.href = u; v.querySelector('b').textContent = (p.name || 'Fotografia') + (x.many ? ` (pin com ${x.many} lugares)` : ''); };
     loadThumbs(v); roll.scrollLeft = k * roll.clientWidth; show(); roll.onscroll = show; v.querySelector('header button').focus();
     const step = d => roll.scrollTo({ left: (at() + d) * roll.clientWidth, behavior: 'smooth' });
     v.onkeydown = e => { if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1); };
     v.onclick = e => {
       if (e.target.closest('header button')) return v.remove(); const a = e.target.closest('[data-v]')?.dataset.v; if (!a) return; const i = at(), order = l.slice(), [x] = order.splice(i, 1);
       if (a === 'cover') order.unshift(x);
-      change(() => { const q = C.state.items[id], [f, ...rest] = order; for (const key of ['pic', 'img', 'url']) if (f[key]) q[key] = f[key]; else delete q[key]; q.pics = rest;
+      change(() => { const q = C.state.items[id], [f, ...rest] = order; cover(q, f); q.pics = rest;
         if (a === 'off') { const n = newPlace(q.boardId, { src: 'foto:' + C.uid() }); for (const key of ['pic', 'img', 'url', 'text']) if (x[key]) n[key] = x[key]; } });
       v.remove(); closeSheet(); draw(); toast(a === 'cover' ? 'Capa mudada.' : 'A fotografia passou para "Fotografias sem lugar".', true);
     };
@@ -622,21 +668,51 @@
     };
   }
 
+  /* ficheiro de lugares já identificados: { wanderboard: 'lugares', places: [{ name, ll, kind, city, note, approx, aka, abroad, pins }], loose }, em que cada pin é { id, pic } ou { key, img }
+     Cada pin fica só no lugar que o ficheiro diz, e não onde o texto o tinha posto. */
+  async function importPlaces(bid, data, tell) {
+    let made = 0, photos = 0; const list = x => Array.isArray(x) ? x : [], ok = l => Array.isArray(l) && l.length === 2 && l.every(Number.isFinite) && Math.abs(l[0]) <= 90 && Math.abs(l[1]) <= 180, str = (x, n) => typeof x === 'string' ? x.slice(0, n) : '';
+    const mine = () => Object.values(C.state.items).filter(p => p.type === 'place' && p.boardId === bid), known = new Set(mine().flatMap(p => [p.src, ...shotsOf(p).map(x => x.s)]));
+    // cada fotografia é um pin (número e endereço da imagem) ou vem dentro do próprio ficheiro
+    const read = async x => {
+      const id = str(x?.id, 24), pic = str(x?.pic, 300), key = str(x?.key, 60);
+      if (/^\d+$/.test(id) && /^https:\/\/i\.pinimg\.com\//.test(pic)) return { s: 'pin:' + id, pic, url: `https://www.pinterest.com/pin/${id}/`, twin: x.twin === true };
+      if (!key || known.has('foto:' + key) || !/^data:image\/(jpeg|png|webp);base64,[\w+/=]+$/.test(x.img || '') || x.img.length > 3e6) return null;
+      photos++; if (photos % 20 === 1) tell?.(`A guardar as fotografias: ${photos}…`); known.add('foto:' + key); return { s: 'foto:' + key, img: await C.putImage(x.img) };
+    };
+    const places = [], loose = []; for (const d of list(data.places).slice(0, 1000)) { if (!str(d?.name, 80) || !ok(d.ll)) continue; const l = []; for (const x of list(d.pins).slice(0, 200)) { const y = await read(x); if (y) l.push(y); } places.push([d, l]); }
+    for (const x of list(data.loose).slice(0, 1000)) { const y = await read(x); if (y) loose.push(y); }
+    photos = 0; if (!board(bid)) return { made, photos };
+    change(() => { const b = board(bid); b.tripScan = SCAN; unshare(bid);
+      // páginas inteiras de um PDF que foi lido antes: já não fazem falta
+      for (const p of mine()) if (!p.ll && p.img && /^file:.*\.pdf:/i.test(p.src || '')) { p.status = 'no'; p.at = 'dup'; delete p.scan; }
+      for (const [d, l] of places) {
+        const r = { name: str(d.name, 80), ll: d.ll.map(Number), kind: X.KINDS[d.kind] ? d.kind : 'outro', addr: str(d.city, 80), note: str(d.note, 300), approx: str(d.approx, 60), aka: list(d.aka).map(x => str(x, 80)).filter(Boolean).slice(0, 6) }, src = 'guia:' + X.norm(r.name);
+        let to = placesOf(bid).find(p => p.src === src) || sameSpot(placesOf(bid), r); if (!to) { to = newPlace(bid, { src }); fill(to, r); made++; } else if (to.approx && !r.approx) fill(to, r);
+        if (r.aka.length) to.aka = [...new Set([...(to.aka || []), ...r.aka])].slice(0, 8); if (d.abroad) to.abroad = str(d.abroad, 60);
+        for (const { twin, ...x } of l) {
+          if (x.pic) { for (const p of mine()) { if (p.src === x.s && !p.ll) { if (p.status === 'todo') { p.status = 'no'; p.at = 'dup'; } delete p.scan; } else if (p !== to && p.ll) { const had = shotsOf(p).length; dropShot(p, x.s); if (had && !shotsOf(p).length && p.src?.startsWith('pin:') && p.status === 'todo' && !p.must && !p.lock && !p.note) { p.status = 'no'; p.at = 'dup'; p.day = null; } } }
+            if (!mine().some(p => p.src === x.s)) newPlace(bid, { src: x.s, status: 'no', at: 'dup', pic: x.pic, text: '' }); }
+          if (twin) continue; const n = shotsOf(to).length; addShot(to, x); photos += shotsOf(to).length > n; } }
+      for (const x of loose) if (!mine().some(p => p.src === x.s)) { const { s: src, twin, ...rest } = x; newPlace(bid, { src, ...rest }); }
+      mergeSame(bid); if (hasPlan(bid)) plan(b, { fresh: true });
+    }); return { made, photos, loose: loose.length };
+  }
   function fileSheet() {
     const src = (board().tripSrc || []).find(s => s.t === 'pin' && s.total > (s.all || s.n));
     const s = sheet(`<h2>${src ? 'Ler os pins que faltam' : 'Ler um ficheiro'}</h2><p class="muted">Lido só no teu aparelho. Aceito PDF, página guardada, ZIP, JSON e texto.</p>
       <label class="primary t-pick">Escolher ficheiros<input type="file" multiple accept=".pdf,.html,.htm,.mhtml,.mht,.json,.txt,.csv,.zip,application/pdf,text/html,application/json,application/zip"></label><p class="t-say" role="status"></p><p class="t-err" role="alert"></p>
-      <details><summary>Que ficheiro devo usar?</summary><ol class="t-how"><li><b>Cópia dos teus dados do Pinterest.</b> No Pinterest, em Definições, Privacidade e dados, pede os teus dados. É grátis e pode demorar 48 horas. Depois abre aqui o ficheiro que chegar.</li><li><b>PDF.</b> Se o PDF guardar os links dos pins, vou buscar a fotografia e o texto de cada um. Se não guardar, uso o texto e a imagem de cada página.</li><li><b>Sem ficheiro:</b> divide o quadro por cidades, com até 50 pins em cada quadro, e junta cada um aqui com o link.</li></ol></details>
+      <details><summary>Que ficheiro devo usar?</summary><ol class="t-how"><li><b>Cópia dos teus dados do Pinterest.</b> No Pinterest, em Definições, Privacidade e dados, pede os teus dados. É grátis e pode demorar 48 horas. Depois abre aqui o ficheiro que chegar.</li><li><b>PDF.</b> Se o PDF guardar os links dos pins, vou buscar a fotografia e o texto de cada um. Se for só uma imagem do quadro, separo as fotografias, mas não sei onde são.</li><li><b>Sem ficheiro:</b> divide o quadro por cidades, com até 50 pins em cada quadro, e junta cada um aqui com o link.</li></ol></details>
       <div class="row"><span class="spacer"></span><button data-s="x">Fechar</button></div>`);
     const say = s.querySelector('.t-say'), err = s.querySelector('.t-err'), inp = s.querySelector('input[type=file]'); s.querySelector('[data-s=x]').onclick = () => s.remove();
     inp.onchange = async () => {
-      const files = [...inp.files]; if (!files.length) return; inp.disabled = true; err.textContent = ''; const tell = m => say.textContent = m, ids = new Set(), pages = [], bid = T.id;
+      const files = [...inp.files]; if (!files.length) return; let shots = 0; inp.disabled = true; err.textContent = ''; const tell = m => say.textContent = m, ids = new Set(), pages = [], bid = T.id;
       try {
-        for (const f of files) { tell(`A ler ${f.name}…`); const r = await window.WanderTripFile.read(f, tell); r.ids.forEach(i => ids.add(i)); for (const p of r.pages) pages.push({ ...p, key: `${f.name}:${f.size}:${p.n}` }); }
+        for (const f of files) { tell(`A ler ${f.name}…`); const r = await window.WanderTripFile.read(f, tell); if (r.places) { const k = await importPlaces(bid, r.places, tell); s.remove(); if (T?.id !== bid) return; T.tab = 'mood'; draw(); scan(bid); return toast(`${k.made} lugares novos e ${k.photos} fotografias arrumadas.`, true); } r.ids.forEach(i => ids.add(i)); for (const p of r.pages) pages.push({ ...p, key: `${f.name}:${f.size}:${p.n}` }); shots += r.pages.filter(p => p.photo).length; }
         if (T?.id !== bid) return; let n = 0, extra = '';
         if (ids.size) { const r = await pullPins([...ids], tell); n = r.n; extra = r.skipped ? ` Deixei de fora ${r.skipped} que eram sugestões do Pinterest.` : ''; if (!n && r.got) extra = ''; }
-        const entries = []; for (const p of pages) { if (!p.img) { for (const [k, part] of p.text.split(/\n{1,}/).map(x => x.trim()).filter(x => x.length > 2).slice(0, 400).entries()) entries.push({ src: `file:${p.key}:${k}`, text: part }); continue; } entries.push({ src: 'file:' + p.key, text: p.text, keep: true, img: await C.putImage(p.img) }); }
-        if (entries.length) n += enqueue(bid, entries); s.remove(); draw();
+        const entries = []; for (const p of pages) { if (!p.img) { for (const [k, part] of p.text.split(/\n{1,}/).map(x => x.trim()).filter(x => x.length > 2).slice(0, 400).entries()) entries.push({ src: `file:${p.key}:${k}`, text: part }); continue; } entries.push({ src: 'file:' + p.key, text: p.text, keep: true, photo: p.photo, img: await C.putImage(p.img) }); }
+        if (entries.length) n += enqueue(bid, entries); s.remove(); draw(); if (shots && !ids.size) return toast(n ? `${n} fotografias separadas. Este PDF é uma imagem, sem nomes: diz onde é cada uma em Fotografias sem lugar.` : 'Já tinha estas fotografias.');
         toast(n ? `${n} ${ids.size ? 'pins novos' : n === 1 ? 'entrada nova' : 'entradas novas'}. Vou procurar os lugares.${extra}` : ids.size ? 'Já tinha todos estes pins.' + extra : 'Não encontrei pins nem texto neste ficheiro.');
       } catch (e) { say.textContent = ''; err.textContent = e.message || 'Não consegui ler este ficheiro.'; inp.value = ''; inp.disabled = false; }
     };
@@ -693,7 +769,7 @@
     if (a === 'tab') { T.tab = v; mapSig = ''; T.mapAll = !T.day; return draw(); }
     if (a === 'day') { T.day = v; return draw(); }
     if (a === 'mapday') { T.mapAll = !v; if (v) T.day = v; return draw(); }
-    if (a === 'shots') return viewer(id);
+    if (a === 'shots') return viewer(id, +v || 0);
     if (a === 'place') return placeSheet(id);
     if (a === 'done') return visited(id);
     if (a === 'skip') return skipDay(id);

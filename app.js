@@ -65,12 +65,18 @@ async function getImage(id) {
   }
   return imgCache.get(id);
 }
-async function dbSet(key, val, store = STORE) {
+async function dbSet(key, val, store = STORE, again = true) {
   const tx = await dbTx(store, 'readwrite');
-  return new Promise((res, rej) => {
-    tx.objectStore(store).put(val, key);
-    tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error);
-  });
+  try {
+    await new Promise((res, rej) => {
+      tx.objectStore(store).put(val, key);
+      // "abort" sem "error" é o que acontece quando falta espaço ou o iPhone corta a ligação: sem isto a gravação ficava à espera para sempre
+      tx.oncomplete = () => res(); tx.onerror = tx.onabort = () => rej(tx.error || new DOMException('Gravação interrompida', 'UnknownError'));
+    });
+  } catch (e) {
+    if (!again || e?.name === 'QuotaExceededError') throw e;
+    dbConn = null; return dbSet(key, val, store, false);
+  }
 }
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -219,8 +225,8 @@ function setStatus(t) {
   if (s.classList.contains('need') && /^(Guardado|A guardar)/.test(t)) return;
   const need = /Toca para sincronizar/.test(t);
   s.textContent = need ? 'Sincronizar' : t;
-  s.className = need ? 'need' : /Erro/.test(t) ? 'err' : /A sincronizar|A guardar/.test(t) ? 'busy' : /Offline/.test(t) ? 'off' : 'ok';
-  s.dataset.short = need ? 'Sincronizar' : /^Sincronizado/.test(t) ? 'Sincronizado' : /A sincronizar/.test(t) ? 'A sincronizar' : /A guardar/.test(t) ? 'A guardar' : /Offline/.test(t) ? 'Offline' : /Erro|Sem acesso/.test(t) ? 'Erro' : 'Guardado';
+  s.className = need ? 'need' : /Erro/.test(t) ? 'err' : /A sincronizar|A guardar/.test(t) ? 'busy' : /Offline|Rede fraca/.test(t) ? 'off' : 'ok';
+  s.dataset.short = need ? 'Sincronizar' : /^Sincronizado/.test(t) ? 'Sincronizado' : /A sincronizar/.test(t) ? 'A sincronizar' : /A guardar/.test(t) ? 'A guardar' : /Offline/.test(t) ? 'Offline' : /Rede fraca/.test(t) ? 'Rede fraca' : /Erro|Sem acesso/.test(t) ? 'Erro' : 'Guardado';
   s.title = need ? 'A ligação ao Google Drive expirou: toca para voltar a sincronizar' : t;
 }
 
@@ -1721,7 +1727,15 @@ window.addEventListener('hashchange', () => {
 
 /* ---------- arranque ---------- */
 (async function init() {
-  try { state = await dbGet('state'); } catch (e) { console.error(e); }
+  // Se a leitura falhar, nunca arrancar vazio: isso gravaria um quadro em branco por cima dos dados.
+  for (let n = 0; ; n++) {
+    try { state = await dbGet('state'); break; }
+    catch (e) {
+      console.error(e); dbConn = null;
+      if (n === 4) { setStatus('Erro ao abrir os dados'); toast('Não consegui ler os dados deste aparelho. Fecha a app por completo e volta a abrir: nada foi apagado.'); return; }
+      await new Promise(r => setTimeout(r, 300 * (n + 1)));
+    }
+  }
   if (!state) { state = emptyState(); }
   if (!EMBED) takePending();
   stamp(); if (!EMBED) { await dbSet('state', state); localStorage.removeItem(PENDING); }
@@ -1753,4 +1767,4 @@ $('#tb-paste').onclick = () => pasteFromClipboard();
 $('#tb-more').onclick = e => { e.stopPropagation(); $('#toolbar').classList.toggle('open'); };
 document.addEventListener('pointerdown', e => { if (!e.target.closest('#toolbar')) $('#toolbar').classList.remove('open'); });
 $('#toolbar').addEventListener('click', e => { if (e.target.closest('[data-add],[data-tool],#tb-paste')) $('#toolbar').classList.remove('open'); });
-$('#status').onclick = () => { if ($('#status').classList.contains('need') || $('#status').classList.contains('err')) window.CadernoSync?.syncNow(true); else window.CadernoSync?.open(); };
+$('#status').onclick = () => { if ($('#status').classList.contains('need') || $('#status').matches('.err, [data-short="Rede fraca"]')) window.CadernoSync?.syncNow(true); else window.CadernoSync?.open(); };

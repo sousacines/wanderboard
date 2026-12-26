@@ -10,7 +10,7 @@
   const LS = k => 'wanderboard.' + k;
   let token = null, tokenExp = 0, tokenClient = null, busy = false, again = false;
   let ids = JSON.parse(localStorage.getItem(LS('driveIds')) || '{}');   // folder, imgFolder, data
-  let remoteImgs = null, listedAt = 0;                                                // Set de nomes já no Drive
+  let remoteImgs = null, listedAt = 0, listGap = 120000;                                                // Set de nomes já no Drive
 
   const clientId = () => localStorage.getItem(LS('clientId')) || window.CADERNO_CLIENT_ID || '';
   const enabled = () => localStorage.getItem(LS('sync')) === 'on' && !!clientId();
@@ -41,6 +41,7 @@
   const haveToken = () => token && Date.now() < tokenExp;
   // o acesso dura 1 hora: fica guardado neste aparelho para não pedir login sempre que o iPhone fecha a app
   const keepToken = () => localStorage.setItem(LS('token'), JSON.stringify({ t: token, exp: tokenExp }));
+  const readLS = k => { try { return JSON.parse(localStorage.getItem(LS(k)) || 'null'); } catch { return null; } };
   const dropToken = () => { token = null; tokenExp = 0; localStorage.removeItem(LS('token')); };
   try { const k = JSON.parse(localStorage.getItem(LS('token'))); if (k?.t && k.exp > Date.now() && enabled()) { token = k.t; tokenExp = k.exp; } } catch {}
 
@@ -49,40 +50,72 @@
      O estado do pedido fica em localStorage porque o sessionStorage pode perder-se ao voltar da Google na app instalada. */
   const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const REDIRECT = location.origin + location.pathname;
-  function redirectLogin() {
+  function redirectLogin(silent = false) {
     localStorage.setItem(LS('returnHash'), location.hash);
     const st = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
-    localStorage.setItem(LS('oauthState'), JSON.stringify({ st, at: Date.now() }));
+    localStorage.setItem(LS('oauthState'), JSON.stringify({ st, at: Date.now(), silent }));
     const u = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     u.search = new URLSearchParams({ client_id: clientId(), redirect_uri: REDIRECT, response_type: 'token', scope: SCOPE,
-      include_granted_scopes: 'true', state: st, login_hint: localStorage.getItem(LS('hint')) || '' });
+      include_granted_scopes: 'true', state: st, login_hint: localStorage.getItem(LS('hint')) || '', ...(silent ? { prompt: 'none' } : {}) });
     location.href = u.href;
   }
   (function takeRedirectToken() {
     const start = window.WanderStartHash || location.hash;      // o arranque da app pode já ter limpado o endereço
-    if (!/access_token=/.test(start)) return;
+    const asked = readLS('oauthState'), h = new URLSearchParams(start.slice(1));
+    const answered = h.has('access_token') || (h.has('error') && h.has('state'));
+    if (!answered) {
+      // foi à Google sem perguntar nada e não voltou: não insistir até a pessoa tocar em "Sincronizar"
+      if (asked?.silent) { localStorage.removeItem(LS('oauthState')); localStorage.setItem(LS('silentOff'), '1'); }
+      return;
+    }
     window.WanderStartHash = '';
-    const h = new URLSearchParams(start.slice(1));
-    let expected = null;
-    try { const o = JSON.parse(localStorage.getItem(LS('oauthState')) || 'null'); if (o && Date.now() - o.at < 15 * 60000) expected = o.st; } catch {}
     localStorage.removeItem(LS('oauthState'));
     // só aceita um token pedido por esta app há pouco (evita que um link malicioso ligue a app a outra conta)
-    if (!expected || h.get('state') !== expected) { history.replaceState(null, '', location.pathname + location.search); return; }
-    token = h.get('access_token'); tokenExp = Date.now() + ((+h.get('expires_in') || 3600) - 60) * 1000; keepToken();
-    localStorage.setItem(LS('sync'), 'on');
+    if (!asked || Date.now() - asked.at > 15 * 60000 || h.get('state') !== asked.st) { history.replaceState(null, '', location.pathname + location.search); return; }
+    if (h.has('access_token')) {
+      token = h.get('access_token'); tokenExp = Date.now() + ((+h.get('expires_in') || 3600) - 60) * 1000; keepToken();
+      localStorage.setItem(LS('sync'), 'on'); localStorage.removeItem(LS('silentOff'));
+    } else if (asked.silent) localStorage.setItem(LS('silentOff'), '1');       // a Google precisa mesmo de um toque
     const back = localStorage.getItem(LS('returnHash')) || ''; localStorage.removeItem(LS('returnHash'));
     history.replaceState(null, '', location.pathname + location.search + back);
     if (back) window.dispatchEvent(new HashChangeEvent('hashchange'));
   })();
 
+  /* Acesso expirado ao abrir a app instalada: tenta renová-lo sozinho, indo à Google e voltando sem perguntar nada.
+     Só ao abrir, com a Google acessível e sem nada a meio, para nunca interromper nem deixar a app numa página sem rede. */
+  let opening = true, hiddenAt = 0;
+  const midTask = () => document.activeElement?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '') ||
+    !!document.querySelector('dialog[open], #guide:not([hidden])');
+  async function trySilentLogin() {
+    if (!opening) return false; opening = false;
+    if (!standalone() || document.hidden || midTask() || !localStorage.getItem(LS('hint')) || localStorage.getItem(LS('silentOff'))) return false;
+    if (Date.now() - (+localStorage.getItem(LS('silentAt')) || 0) < 10 * 60000) return false;
+    const ac = new AbortController(), limit = setTimeout(() => ac.abort(), 4000);
+    try { await fetch('https://www.googleapis.com/generate_204', { mode: 'no-cors', cache: 'no-store', signal: ac.signal }); } catch { return false; } finally { clearTimeout(limit); }
+    if (document.hidden || midTask()) return false;
+    localStorage.setItem(LS('silentAt'), Date.now()); redirectLogin(true); return true;
+  }
+  // guardar a conta usada neste aparelho evita que a Google volte a perguntar qual é
+  async function rememberAccount() {
+    if (localStorage.getItem(LS('hint'))) return;
+    try { const m = (await (await api(`${API}/about?fields=user(emailAddress)`)).json()).user?.emailAddress; if (m) localStorage.setItem(LS('hint'), m); } catch (e) { console.warn('conta', e); }
+  }
+
+  const running = new Set();
   async function api(url, opt = {}) {
-    // sem limite de tempo, um pedido perdido quando o telemóvel adormece deixava a sincronização presa para sempre
-    const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 60000);
-    let r;
+    // Sem limite, um pedido perdido quando o telemóvel adormece prendia a sincronização para sempre.
+    // O limite conta o tempo sem receber nada (e não o total), para uma rede lenta conseguir acabar; a enviar, depende do tamanho.
+    const ac = new AbortController(), size = opt.body?.size || 0;
+    let timer; const wait = ms => { clearTimeout(timer); timer = setTimeout(() => ac.abort(), ms); };
+    let r; running.add(ac); wait(60000 + size / 8);
     try {
       r = await fetch(url, { ...opt, signal: ac.signal, headers: { Authorization: 'Bearer ' + token, ...(opt.headers || {}) } });
-      if (r.ok) { const body = await r.blob(); r = new Response(body, { status: 200, headers: { 'Content-Type': body.type } }); }   // o corpo também conta para o limite
-    } finally { clearTimeout(timer); }
+      if (r.ok) {
+        const parts = [], type = r.headers.get('Content-Type') || '', rd = r.body?.getReader();
+        for (let x; rd && !(wait(30000), x = await rd.read()).done;) parts.push(x.value);
+        r = new Response(new Blob(parts, { type }), { status: 200, headers: { 'Content-Type': type } });
+      }
+    } finally { clearTimeout(timer); running.delete(ac); }
     if (r.status === 401) { dropToken(); throw new Error('auth'); }
     if (!r.ok) throw new Error('Drive ' + r.status + ' ' + (await r.text()).slice(0, 200));
     return r;
@@ -274,13 +307,20 @@
       const state = C.state, used = imageRefs(state), local = new Set(await C.dbKeys('img'));
       // voltar a listar o Drive se faltam imagens que outro aparelho pode já ter enviado
       const missing = remoteImgs && [...used].some(id => !local.has(id) && !remoteImgs.has(id));
-      if (!remoteImgs || (missing && Date.now() - listedAt > 120000)) { remoteImgs = await listRemoteImgs(); listedAt = Date.now(); }
+      if (!remoteImgs || (missing && Date.now() - listedAt > listGap)) {
+        const before = remoteImgs?.size; remoteImgs = await listRemoteImgs(); listedAt = Date.now();
+        listGap = remoteImgs.size === before ? Math.min(listGap * 2, 36e5) : 120000;      // imagens que não existem em lado nenhum: perguntar cada vez menos
+      }
       const up = [...used].filter(id => local.has(id) && !remoteImgs.has(id));
       const down = byPriority([...used].filter(id => !local.has(id) && remoteImgs.has(id)), state), left = new Set(down);
       const total = up.length + down.length; let done = 0, fails = 0;
       const each = fn => async id => {
         if (fails > 8 || !haveToken() || document.hidden || !navigator.onLine) return;       // continua na próxima ronda
-        try { await fn(id); fails = 0; } catch (e) { if (e.message === 'auth') return; fails++; console.warn('imagem', id, e); await new Promise(r => setTimeout(r, 1000 * fails)); return; }
+        try { await fn(id); fails = 0; } catch (e) {
+          if (e.message === 'auth') return;
+          if (e.name === 'QuotaExceededError') { if (fails < 99) C.toast('Sem espaço neste aparelho para guardar mais imagens. As notas continuam a sincronizar.'); fails = 99; return; }
+          fails++; console.warn('imagem', id, e); await new Promise(r => setTimeout(r, 1000 * fails)); return;
+        }
         done++; if (total > 20 && done % 10 === 0) C.imageProgress(done, total);
       };
       await pool(up, 3, each(async id => {
@@ -301,13 +341,16 @@
   }
 
   /* ---------- ciclo de sincronização ---------- */
+  let retry = 0, retryT = null;
+  const weakNet = e => e.name === 'AbortError' || e.name === 'TypeError' || /^Drive (429|5\d\d)|^Drive 403.*(rateLimit|RateLimit)|Sem ligação/.test(e.message);
   async function syncNow(interactive = false) {
-    if (!enabled() || window.parent !== window) return;
+    if (!enabled() || window.parent !== window || !C.state) return;
     if (busy) { again = true; return; }
     if (!navigator.onLine) return C.setStatus('Offline · guardado neste aparelho');
-    busy = true;
+    busy = true; clearTimeout(retryT);
     try {
       if (!haveToken()) {
+        if (!interactive && await trySilentLogin()) return;
         if (!interactive) { C.setStatus('Toca para sincronizar'); armGesture(); return; }
         if (standalone()) { busy = false; return redirectLogin(); }   // app instalada: a janela pop-up não abre
         try { await getToken(false); }
@@ -315,12 +358,17 @@
       }
       C.setStatus('A sincronizar…');
       await ensureFolders();
-      let remote = null;
+      let remote = null, rev = null;
+      const base = await C.dbGet('syncBase');   // como estava da última vez que este aparelho e o Drive ficaram iguais
       if (ids.data) {
-        try { remote = await (await api(`${API}/files/${ids.data}?alt=media`)).json(); }
+        try {
+          // se ninguém mexeu no ficheiro desde então, a cópia que já cá está serve: evita descarregar tudo a cada minuto
+          rev = (await (await api(`${API}/files/${ids.data}?fields=headRevisionId`)).json()).headRevisionId || null;
+          if (base && rev && rev === await C.dbGet('syncRev')) remote = structuredClone(base);
+          else remote = await (await api(`${API}/files/${ids.data}?alt=media`)).json();
+        }
         catch (e) { if (!/^Drive 404/.test(e.message)) throw e; ids.data = null; saveIds(); }   // só se o ficheiro já não existir: uma falha de rede não pode criar outro
       }
-      const base = remote && await C.dbGet('syncBase');   // como estava da última vez que este aparelho e o Drive ficaram iguais
       C.stamp();                                    // marcar edições locais pendentes
       const local = C.state;
       const localStr = strip(local), remoteStr = remote && strip(remote);
@@ -333,18 +381,23 @@
       }
       if (mergedStr !== remoteStr) {
         const blob = new Blob([mergedStr], { type: 'application/json' });
-        if (ids.data) await api(`${UP}/files/${ids.data}?uploadType=media`, { method: 'PATCH', body: blob });
-        else { ids.data = await uploadNew('wanderboard.json', ids.folder, blob); saveIds(); }
+        if (ids.data) rev = (await (await api(`${UP}/files/${ids.data}?uploadType=media&fields=headRevisionId`, { method: 'PATCH', body: blob })).json()).headRevisionId || null;
+        else { ids.data = await uploadNew('wanderboard.json', ids.folder, blob); rev = null; saveIds(); }
       }
-      if (!base || mergedStr !== remoteStr || changedLocal) await C.dbSet('syncBase', JSON.parse(mergedStr));
+      if (!base || strip(base) !== mergedStr) await C.dbSet('syncBase', JSON.parse(mergedStr));
+      if (await C.dbGet('syncRev') !== rev) await C.dbSet('syncRev', rev);      // sempre depois da cópia: se a app fechar a meio, volta a descarregar
+      rememberAccount();
       try { await window.WanderShare?.syncAll(); } catch (e) { if (e.message === 'auth') throw e; console.warn('share', e); }
-      localStorage.setItem(LS('lastSync'), Date.now());
+      localStorage.setItem(LS('lastSync'), Date.now()); retry = 0;
       C.setStatus('Sincronizado ' + new Date().toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }));
       syncImages();
     } catch (e) {
       console.warn('sync', e);
       if (e.message === 'auth' || /popup|access_denied|interaction|consent|login_required/.test(e.message)) { C.setStatus('Toca para sincronizar'); armGesture(); }
-      else C.setStatus('Erro na sincronização · guardado neste aparelho');
+      else if (weakNet(e)) {
+        C.setStatus('Rede fraca · guardado neste aparelho, a tentar de novo');
+        retryT = setTimeout(syncNow, Math.min(5000 * 3 ** retry++, 60000));
+      } else C.setStatus('Erro na sincronização · guardado neste aparelho');
     } finally {
       busy = false;
       if (again) { again = false; setTimeout(syncNow, 500); }
@@ -370,9 +423,16 @@
   }
 
   let t = null;
-  document.addEventListener('state-saved', () => { clearTimeout(t); t = setTimeout(syncNow, 2500); });
+  const soon = ms => { clearTimeout(t); t = setTimeout(() => { t = null; syncNow(); }, ms); };
+  document.addEventListener('state-saved', () => soon(document.hidden ? 0 : 2500));
   window.addEventListener('online', () => syncNow());
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); if (t) { clearTimeout(t); t = null; syncNow(); } return; }     // a sair: enviar já, sem esperar
+    const away = Date.now() - hiddenAt;
+    if (away > 20000) running.forEach(ac => ac.abort());       // pedidos que ficaram congelados enquanto a app dormia
+    if (away > 5 * 60000) opening = true;
+    syncNow();
+  });
   setInterval(() => { if (!document.hidden) syncNow(); }, 60000);
 
   /* ---------- painel de configuração ---------- */
@@ -391,7 +451,7 @@
     const dlg = document.getElementById('sync-dlg'), v = dlg.querySelector('#cid').value.trim();
     if (!/\.apps\.googleusercontent\.com$/.test(v)) return alert('Esse não parece um ID de cliente OAuth (termina em .apps.googleusercontent.com).');
     localStorage.setItem(LS('clientId'), v);
-    if (standalone()) { localStorage.setItem(LS('sync'), 'on'); return redirectLogin(); }   // app instalada: sem pop-ups   // app instalada: sem pop-ups
+    if (standalone()) { localStorage.setItem(LS('sync'), 'on'); return redirectLogin(); }   // app instalada: sem pop-ups
     try {
       await getToken(true);
       localStorage.setItem(LS('sync'), 'on'); dlg.close(); syncNow(true);
@@ -401,7 +461,7 @@
     }
   };
   document.getElementById('sync-off').onclick = e => {
-    e.preventDefault(); localStorage.setItem(LS('sync'), 'off'); dropToken();
+    e.preventDefault(); localStorage.setItem(LS('sync'), 'off'); localStorage.removeItem(LS('hint')); dropToken();
     document.getElementById('sync-dlg').close(); C.setStatus('Guardado');
   };
   document.getElementById('sync-close').onclick = e => { e.preventDefault(); document.getElementById('sync-dlg').close(); };

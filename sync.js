@@ -231,6 +231,18 @@
     if (!haveToken() || !remoteImgs?.has(id)) return null;
     try { return await download(id); } catch { return null; }
   }
+  // trazer já as imagens e ficheiros de um quadro ("Guardar offline"); devolve quantas ficaram a faltar
+  async function downloadImages(list, progress) {
+    if (!haveToken()) throw new Error('auth');
+    if (!ids.imgFolder) await ensureFolders();
+    if (list.some(id => !remoteImgs?.has(id))) { remoteImgs = await listRemoteImgs(); listedAt = Date.now(); }
+    let done = 0, missing = 0;
+    await pool(list, 6, async id => {
+      try { if (remoteImgs.has(id)) await download(id); else missing++; } catch (e) { if (e.message === 'auth') throw e; missing++; }
+      progress?.(++done);
+    });
+    return missing;
+  }
   async function syncImages(state) { // devolve quantas imagens foram recebidas
     const used = imageRefs(state);
     const local = new Set(await C.dbKeys('img'));
@@ -359,7 +371,7 @@
     document.getElementById('sync-dlg').close(); C.setStatus('Guardado');
   };
   document.getElementById('sync-close').onclick = e => { e.preventDefault(); document.getElementById('sync-dlg').close(); };
-  window.CadernoSync = { open: openSettings, syncNow, merge, fetchImage, redirectLogin,
+  window.CadernoSync = { open: openSettings, syncNow, merge, fetchImage, downloadImages, redirectLogin,
     // para a partilha de quadros (share.js)
     drive: { api, uploadNew, createFolder, getToken, haveToken, get token() { return token; }, API, UP, dataUrlToBlob, blobToDataUrl, pool, get rootFolder() { return ids.folder; }, ensureFolders, enabled } };
 

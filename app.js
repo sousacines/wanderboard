@@ -38,7 +38,23 @@ async function dbKeys(store) {
   });
 }
 /* imagens guardadas à parte (não pesam no documento principal nem na sincronização) */
-const imgCache = new Map();
+// só as usadas há pouco ficam em memória (até ~40 MB): com milhares de imagens, guardá-las todas fechava a app no iPhone
+const imgCache = {
+  m: new Map(), size: 0, max: 40e6,
+  has(id) { return this.m.has(id); },
+  get(id) { const v = this.m.get(id); if (v !== undefined) { this.m.delete(id); this.m.set(id, v); } return v; },
+  set(id, v) {
+    if (this.m.has(id)) { this.size -= this.m.get(id).length; this.m.delete(id); }
+    this.m.set(id, v); this.size += v.length;
+    for (const [k, o] of this.m) { if (this.size <= this.max || k === id) break; this.m.delete(k); this.size -= o.length; }
+    return this;
+  }
+};
+/* telemóvel: por defeito o quadro aparece em lista; o quadro livre continua a um toque (escolha de cada aparelho) */
+const phoneMQ = matchMedia('(max-width:640px), (pointer:coarse) and (max-height:500px)');
+const isPhone = () => phoneMQ.matches;
+const listMode = () => isPhone() && localStorage.getItem('wanderboard.mode') !== 'canvas';
+let picking = false;       // a escolher vários cartões com o dedo
 async function putImage(dataUrl) {
   const id = 'i' + uid(); imgCache.set(id, dataUrl); await dbSet(id, dataUrl, 'img'); return id;
 }
@@ -194,6 +210,7 @@ function setStatus(t) {
   const need = /Toca para sincronizar/.test(t);
   s.textContent = need ? 'Sincronizar' : t;
   s.className = need ? 'need' : /Erro/.test(t) ? 'err' : /A sincronizar|A guardar/.test(t) ? 'busy' : /Offline/.test(t) ? 'off' : 'ok';
+  s.dataset.short = need ? 'Sincronizar' : /^Sincronizado/.test(t) ? 'Sincronizado' : /A sincronizar/.test(t) ? 'A sincronizar' : /A guardar/.test(t) ? 'A guardar' : /Offline/.test(t) ? 'Offline' : /Erro|Sem acesso/.test(t) ? 'Erro' : 'Guardado';
   s.title = need ? 'A ligação ao Google Drive expirou: toca para voltar a sincronizar' : t;
 }
 
@@ -282,11 +299,14 @@ function deleteBoardDeep(bid) {
 }
 
 /* ---------- vista / navegação ---------- */
+const scrollPos = new Map();       // na lista, voltar atrás regressa ao mesmo sítio
 function openBoard(id) {
+  if (listMode() && current) scrollPos.set(current, $('#viewport').scrollTop);
+  window.WanderMobile?.stopPicking();
   current = id; sel.clear(); selArrow = null; setTool(null);
   // a vista (zoom/posição) é de cada aparelho: o telemóvel não herda a do computador
   let saved = null; try { saved = JSON.parse(localStorage.getItem('wanderboard.view.' + id)); } catch {}
-  const small = innerWidth < 700;
+  const small = isPhone();
   view = saved ? { ...saved } : { x: 120, y: 40, z: 1 };
   if (!saved) {                                 // primeira vez: mostrar o canto do conteúdo
     const its = itemsOf(id).filter(i => !i.columnId);
@@ -298,10 +318,11 @@ function openBoard(id) {
   location.hash = state.boards[id]?.kind === 'home' ? '' : id;
   pushRecent(id);
   render();
+  if (listMode()) $('#viewport').scrollTop = scrollPos.get(id) || 0;
 }
 function showHome() { openBoard(homeId()); }
 function applyView() {
-  $('#world').style.transform = `translate(${view.x}px,${view.y}px) scale(${view.z})`;
+  $('#world').style.transform = listMode() ? 'none' : `translate(${view.x}px,${view.y}px) scale(${view.z})`;
   $('#btn-zoom-reset').textContent = Math.round(view.z * 100) + '%';
   $('#viewport').style.backgroundPosition = `${view.x}px ${view.y}px`;
   $('#viewport').style.backgroundSize = `${22 * view.z}px ${22 * view.z}px`;
@@ -325,13 +346,42 @@ function render() {
   if (ensureHome()) touch();
   if (!current || !state.boards[current]) { current = homeId(); }
   renderCrumbs(); applyView(); renderTrips();
+  const list = listMode(), vp = $('#viewport'), top = vp.scrollTop;
+  document.body.classList.toggle('list', list);
   const host = $('#items'); host.innerHTML = '';
+  if (list) {
+    const its = readingOrder(itemsOf(current).filter(i => !i.columnId));
+    its.forEach(it => host.appendChild(renderItem(it)));
+    if (!its.length) host.innerHTML = '<p class="lempty">Este quadro está vazio. Usa os botões em baixo para acrescentar.</p>';
+    drawArrows(); vp.scrollTop = top; return;
+  }
+  vp.scrollTop = 0;
   const its = itemsOf(current);
   its.filter(i => !i.columnId).sort((a, b) => (a.type === 'column' ? -1 : 0) - (b.type === 'column' ? -1 : 0))
      .forEach(it => host.appendChild(renderItem(it)));
   drawArrows();
 }
 
+/* ordem de leitura do quadro livre: faixas de cima para baixo e, em cada faixa, da esquerda para a direita */
+function readingOrder(its) {
+  const out = []; let band = [], y0 = null;
+  for (const it of [...its].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    if (y0 === null || it.y > y0 + 90) { out.push(...band.sort((a, b) => a.x - b.x)); band = []; y0 = it.y; }
+    band.push(it);
+  }
+  return out.concat(band.sort((a, b) => a.x - b.x));
+}
+/* altura aproximada de um cartão que não está desenhado no quadro livre */
+function guessHeight(it) {
+  const lines = t => Math.ceil(plain(t).length * 7 / Math.max(120, it.w - 28)) + (String(t || '').match(/<(p|br|li|h\d)/g) || []).length;
+  if (it.type === 'column') return 80 + it.children.reduce((n, c) => n + (state.items[c] ? guessHeight(state.items[c]) + 10 : 0), 0);
+  if (it.type === 'table') return it.rows.length * 40 + 20;
+  if (it.type === 'todo') return 70 + it.tasks.length * 28;
+  if (it.type === 'image') return it.w * 1.3;
+  if (it.type === 'map') return 330;
+  if (it.type === 'note') return 40 + lines(it.html) * 21;
+  return 150;
+}
 function renderTitle() {
   renderTripChip();
   const h = $('#board-title h1'); if (!h) return;
@@ -469,6 +519,23 @@ function safeHTML(h) {
 }
 const esc = s => (s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+/* as imagens só são lidas quando estão perto do ecrã */
+const imgRatio = new Map();
+const imgWatch = new IntersectionObserver(es => es.forEach(e => {
+  if (!e.isIntersecting) return;
+  const img = e.target, id = img.dataset.img; imgWatch.unobserve(img);
+  getImage(id).then(src => {
+    img.classList.remove('wait');
+    if (!src) { img.alt = 'Imagem ainda a sincronizar…'; return; }
+    img.onload = () => { imgRatio.set(id, img.naturalWidth / img.naturalHeight); drawArrows(); };
+    img.src = src;
+  });
+}), { rootMargin: '600px' });
+function lazyImage(img, id) {
+  img.dataset.img = id; img.classList.add('wait');
+  if (imgRatio.has(id)) img.style.aspectRatio = imgRatio.get(id);
+  imgWatch.observe(img);
+}
 function renderItem(it) {
   const el = document.createElement('div');
   el.className = `item ${it.type}` + (sel.has(it.id) ? ' sel' : '') + (it.type === 'board' && !it.columnId ? ' tile' : '');
@@ -543,7 +610,7 @@ function renderItem(it) {
   if (it.type === 'image') {
     const img = document.createElement('img'); img.alt = it.caption || '';
     if (it.src) img.src = it.src;
-    else if (it.img) getImage(it.img).then(src => { if (src) { img.src = src; img.onload = drawArrows; } else img.alt = 'Imagem ainda a sincronizar…'; });
+    else if (it.img) lazyImage(img, it.img);
     body.appendChild(img);
     body.appendChild(editable('div', esc(it.caption), 'Legenda', e => it.caption = e.textContent, 'cap'));
   }
@@ -819,7 +886,7 @@ function edgePoint(r, tx, ty) {
 function drawArrows() {
   const svg = $('#arrows');
   svg.querySelectorAll('line').forEach(l => l.remove());
-  if (!current) return;
+  if (!current || listMode()) return;
   Object.values(state.arrows).filter(a => a.boardId === current).forEach(a => {
     const r1 = rectOf(a.from), r2 = rectOf(a.to); if (!r1 || !r2) return;
     const p1 = edgePoint(r1, r2.x + r2.w / 2, r2.y + r2.h / 2), p2 = edgePoint(r2, r1.x + r1.w / 2, r1.y + r1.h / 2);
@@ -856,6 +923,7 @@ let drag = null;
 const pointers = new Map();
 
 $('#viewport').addEventListener('pointerdown', e => {
+  if (listMode()) return;                      // na lista, o deslizar e os toques são os normais do telemóvel (mobile.js)
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pointers.size === 2) {
     if (drag?.t) clearTimeout(drag.t);
@@ -887,7 +955,7 @@ $('#viewport').addEventListener('pointerdown', e => {
   if (e.pointerType === 'touch' && !e.target.closest('[contenteditable="true"],.resize,.del,.swatches,button,input,a')) {
     // no telemóvel: deslizar move a vista; tocar e manter (0,3 s) pega no cartão; tocar seleciona/edita
     drag = { kind: 'press', id, el: itemEl, sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, field: e.target.closest('[data-ed]'), pid: e.pointerId,
-             t: setTimeout(() => {
+             t: picking ? 0 : setTimeout(() => {
                if (drag?.kind !== 'press') return;
                if (!sel.has(id)) select({ kind: 'item', id });
                const p = toWorld(drag.sx, drag.sy), r = rectOf(id);
@@ -994,6 +1062,7 @@ function endDrag(e) {
   if (drag.kind === 'press') {                 // toque simples num cartão
     clearTimeout(drag.t);
     const it = state.items[drag.id];
+    if (picking) { if (e.type === 'pointerup') window.WanderMobile.toggle(drag.id); justDragged = true; setTimeout(() => justDragged = false, 400); drag = null; return; }
     if (it?.type === 'board' && !e.target.closest?.('.title[contenteditable="true"]')) { drag = null; return openBoard(it.ref); }
     if (!sel.has(drag.id)) select({ kind: 'item', id: drag.id });
     if (drag.field) enterEdit(drag.field, e.clientX, e.clientY);
@@ -1023,13 +1092,14 @@ $('#viewport').addEventListener('pointerup', endDrag);
 $('#viewport').addEventListener('pointercancel', endDrag);
 
 $('#viewport').addEventListener('wheel', e => {
+  if (listMode()) return;
   e.preventDefault();
   if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
   else { view.x -= e.deltaX; view.y -= e.deltaY; applyView(); }
 }, { passive: false });
 
 $('#viewport').addEventListener('dblclick', e => {
-  if (e.target.closest('.item')) return;
+  if (listMode() || e.target.closest('.item')) return;
   const p = toWorld(e.clientX, e.clientY);
   const it = addItem('note', p.x - 120, p.y - 20); render(); focusItem(it.id);
 });
@@ -1130,6 +1200,10 @@ function focusItem(id) {
 let dropAt = null;                 // posição escolhida ao arrastar da barra
 function centerSpot() {           // primeiro lugar livre perto do centro da vista
   if (dropAt) { const p = dropAt; dropAt = null; return p; }
+  if (listMode()) {                            // na lista não há "centro": fica por baixo de tudo, no fim
+    const its = itemsOf(current).filter(i => !i.columnId); if (!its.length) return { x: 0, y: 0 };
+    return { x: Math.min(...its.map(i => i.x)), y: Math.max(...its.map(i => i.y + guessHeight(i))) + 40 };
+  }
   const r = $('#viewport').getBoundingClientRect();
   const c = toWorld(r.left + r.width / 2, r.top + r.height / 3);
   const boxes = itemsOf(current).filter(i => !i.columnId).map(i => rectOf(i.id)).filter(Boolean);
@@ -1176,7 +1250,7 @@ document.querySelectorAll('#toolbar [data-add]').forEach(b => b.addEventListener
     const vr = $('#viewport').getBoundingClientRect();
     b.dataset.skipClick = '1'; setTimeout(() => delete b.dataset.skipClick, 50);
     if (ev.clientX < vr.left || ev.clientY < vr.top) return;
-    const p = toWorld(ev.clientX, ev.clientY); dropAt = { x: p.x - 20, y: p.y - 20 };
+    const p = toWorld(ev.clientX, ev.clientY); if (!listMode()) dropAt = { x: p.x - 20, y: p.y - 20 };
     delete b.dataset.skipClick; b.click(); delete b.dataset.skipClick;
   };
   addEventListener('pointermove', move); addEventListener('pointerup', up);
@@ -1371,16 +1445,25 @@ function placeFmt() {
   if (!a?.classList?.contains('rt')) return fmt.classList.remove('show');
   const r = a.closest('.item').getBoundingClientRect();
   fmt.classList.add('show');
-  if (innerWidth < 700) { fmt.style.left = '8px'; fmt.style.top = '98px'; }
+  if (isPhone()) {                             // encostada ao teclado, para não tapar o texto
+    const vv = window.visualViewport; fmt.style.left = '0px';
+    fmt.style.top = (vv ? vv.offsetTop + vv.height : innerHeight) - fmt.offsetHeight + 'px';
+  }
   else { fmt.style.left = Math.max(80, r.left) + 'px'; fmt.style.top = Math.max(56, r.top - 44) + 'px'; }
 }
 document.addEventListener('focusin', placeFmt);
+window.visualViewport?.addEventListener('resize', placeFmt);
+window.visualViewport?.addEventListener('scroll', placeFmt);
+// a escrever no telemóvel: a barra de baixo sai para dar espaço ao texto
+const markTyping = () => document.body.classList.toggle('typing', isPhone() && !!document.activeElement?.isContentEditable);
+document.addEventListener('focusin', markTyping); document.addEventListener('focusout', () => setTimeout(markTyping, 0));
 // telemóvel: ao escrever, puxar o cartão para cima para não ficar escondido pelo teclado
 document.addEventListener('focusin', e => {
-  if (innerWidth >= 700 || !e.target.isContentEditable) return;
+  if (!isPhone() || !e.target.isContentEditable) return;
   const item = e.target.closest('.item'); if (!item || !current) return;
   setTimeout(() => {
     const r = e.target.getBoundingClientRect(), vh = window.visualViewport?.height || innerHeight;
+    if (listMode()) { if (r.top < 110 || r.top > vh * 0.5) $('#viewport').scrollTop += r.top - 140; return; }
     if (r.top < 140 || r.top > vh * 0.45) { view.y += 140 - r.top; applyView(); }
     const ir = item.getBoundingClientRect();
     if (ir.left < 0 || ir.right > innerWidth) { view.x += Math.max(8 - ir.left, Math.min(0, innerWidth - 8 - ir.right)); applyView(); }
@@ -1451,8 +1534,8 @@ function goTo(boardId, itemId) {
   openBoard(boardId);
   if (!itemId) return;
   const it = state.items[itemId]; const target = it?.columnId ? state.items[it.columnId] : it; if (!target) return;
-  const vr = $('#viewport').getBoundingClientRect();
-  view.z = 1; view.x = vr.width / 2 - target.x - target.w / 2; view.y = 120 - target.y; applyView(); drawArrows();
+  if (!listMode()) { const vr = $('#viewport').getBoundingClientRect();
+  view.z = 1; view.x = vr.width / 2 - target.x - target.w / 2; view.y = 120 - target.y; applyView(); drawArrows(); }
   const el = document.querySelector(`.item[data-id="${itemId}"]`);
   if (el) { el.classList.add('flash'); el.scrollIntoView?.({ block: 'center' }); setTimeout(() => el.classList.remove('flash'), 1700); }
   select({ kind: 'item', id: itemId });
@@ -1555,7 +1638,7 @@ $('#trip-save').onclick = e => {
 };
 $('#trip-cancel').onclick = e => { e.preventDefault(); $('#trip-dlg').close(); };
 $('#menu').addEventListener('click', async e => {
-  const act = e.target.dataset.act; if (!act) return;
+  const act = e.target.dataset.act; if (!act || act.startsWith('m-')) return;
   $('#menu').hidden = true;
   if (act === 'sync') return window.CadernoSync?.open();
   if (act === 'home') return showHome();

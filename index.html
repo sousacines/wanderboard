@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=1798261200">
+<link rel="stylesheet" href="style.css?v=1798263000">
 </head>
 <body>
 <header id="topbar">
@@ -24,6 +24,7 @@
   <button id="btn-zoom-out" class="ghost" title="Afastar">−</button>
   <button id="btn-zoom-reset" class="ghost" title="Repor zoom">100%</button>
   <button id="btn-zoom-in" class="ghost" title="Aproximar">+</button>
+  <button id="btn-mode" class="ghost"></button>
   <button id="btn-menu" class="ghost" title="Mais" data-ic="more"></button>
 </header>
 
@@ -84,6 +85,8 @@
   <button data-act="map">Mapa com todos os locais</button>
   <button data-act="share">Partilhar quadro…</button>
   <button data-act="duplicate">Duplicar quadro</button>
+  <button data-act="m-offline">Guardar offline neste aparelho…</button>
+  <button data-act="m-pick" class="only-phone">Selecionar vários cartões</button>
   <div class="mh">Adicionar</div>
   <button data-act="trip">Novo quadro a partir de um modelo…</button>
   <button data-act="paste">Colar o que copiei</button>
@@ -159,16 +162,30 @@
   <p id="share-msg" class="muted"></p>
   <div class="row"><span class="spacer"></span><button id="share-close">Fechar</button></div>
 </form></dialog>
+<div id="selbar"><span></span><button data-s="move">Mover</button><button data-s="dup">Duplicar</button><button data-s="del">Apagar</button><button data-s="done">Feito</button></div>
+<dialog id="move-dlg"><form method="dialog">
+  <h2>Mover para…</h2>
+  <input id="move-q" placeholder="Procurar um quadro" autocomplete="off">
+  <div id="move-list"></div>
+  <div class="row"><span class="spacer"></span><button value="cancel">Cancelar</button></div>
+</form></dialog>
+<dialog id="off-dlg"><form method="dialog">
+  <h2>Guardar offline</h2>
+  <p id="off-msg" class="muted"></p>
+  <div id="off-bar"><i></i></div>
+  <div class="row"><span class="spacer"></span><button class="primary" value="ok">Fechar</button></div>
+</form></dialog>
 <section id="guide" hidden></section>
 <section id="bmap" hidden></section>
-<script src="config.js?v=1798261200"></script>
-<script src="app.js?v=1798261200"></script>
-<script src="sync.js?v=1798261200"></script>
+<script src="config.js?v=1798263000"></script>
+<script src="app.js?v=1798263000"></script>
+<script src="mobile.js?v=1798263000"></script>
+<script src="sync.js?v=1798263000"></script>
 <link rel="stylesheet" href="lib/leaflet.css">
 <script src="lib/leaflet.js"></script>
-<script src="boardmap.js?v=1798261200"></script>
-<script src="booking.js?v=1798261200"></script>
-<script src="share.js?v=1798261200"></script>
-<script src="guide.js?v=1798261200"></script>
+<script src="boardmap.js?v=1798263000"></script>
+<script src="booking.js?v=1798263000"></script>
+<script src="share.js?v=1798263000"></script>
+<script src="guide.js?v=1798263000"></script>
 </body>
 </html>

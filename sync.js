@@ -55,8 +55,10 @@
     location.href = u.href;
   }
   (function takeRedirectToken() {
-    if (!/access_token=/.test(location.hash)) return;
-    const h = new URLSearchParams(location.hash.slice(1));
+    const start = window.WanderStartHash || location.hash;      // o arranque da app pode já ter limpado o endereço
+    if (!/access_token=/.test(start)) return;
+    window.WanderStartHash = '';
+    const h = new URLSearchParams(start.slice(1));
     let expected = null;
     try { const o = JSON.parse(localStorage.getItem(LS('oauthState')) || 'null'); if (o && Date.now() - o.at < 15 * 60000) expected = o.st; } catch {}
     localStorage.removeItem(LS('oauthState'));
@@ -114,7 +116,47 @@
   }
 
   /* ---------- fusão entre aparelhos ---------- */
-  function merge(a, b) {
+  const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  // junta duas listas com a mesma forma, posição a posição (linhas e células de uma tabela)
+  function mergeGrid(o, x, y, newer) {
+    if (same(x, y) || same(o, y)) return x;
+    if (same(o, x)) return y;
+    if (![o, x, y].every(Array.isArray) || x.length !== y.length || o.length !== x.length) return newer;
+    return x.map((_, i) => mergeGrid(o[i], x[i], y[i], newer[i]));
+  }
+  function mergeTasks(o, x, y, newer) {
+    const by = l => new Map((l || []).map(t => [t.id, t])), O = by(o), X = by(x), Y = by(y), other = newer === x ? y : x, W = by(newer), out = [];
+    const pick = id => {
+      const a = X.get(id), b = Y.get(id), c = O.get(id);
+      if (a && b) return c ? mergeFields(c, a, b, W.get(id)) : W.get(id);
+      const only = a || b; return c && same(c, only) ? null : only;            // apagada num lado e intacta no outro: fica apagada
+    };
+    for (const l of [newer, other]) for (const t of l || []) if (!out.some(z => z.id === t.id)) { const p = pick(t.id); if (p) out.push(p); }
+    return out;
+  }
+  function mergeFields(o, x, y, newer) {
+    const out = {};
+    for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) {
+      if (k === 'u') continue;
+      let v;
+      if (same(x[k], y[k]) || same(o[k], y[k])) v = x[k];
+      else if (same(o[k], x[k])) v = y[k];
+      else if (k === 'rows') v = mergeGrid(o[k], x[k], y[k], newer[k]);
+      else if (k === 'tasks') v = mergeTasks(o[k], x[k], y[k], newer[k]);
+      else v = newer[k];
+      if (v !== undefined) out[k] = v;
+    }
+    return out;
+  }
+  // o mesmo cartão mudou nos dois lados desde a última sincronização (o): junta campo a campo
+  function mergeEntity(o, x, y) {
+    const newer = (y.u || 0) > (x.u || 0) ? y : x, bare = ({ u, ...e }) => e;
+    if (!o || (x.u || 0) === (y.u || 0) || (x.u || 0) <= (o.u || 0) || (y.u || 0) <= (o.u || 0)) return newer;
+    const m = mergeFields(o, x, y, newer), eq = e => Object.keys(m).length === Object.keys(bare(e)).length && Object.keys(m).every(k => same(m[k], e[k]));
+    if (eq(newer)) return newer;
+    return { ...m, u: Math.max(x.u, y.u) + 1 };
+  }
+  function merge(a, b, base) {
     const out = { version: 1, updatedAt: Math.max(a.updatedAt || 0, b.updatedAt || 0), deleted: {} };
     for (const d of [a.deleted || {}, b.deleted || {}]) for (const [k, t] of Object.entries(d)) out.deleted[k] = Math.max(out.deleted[k] || 0, t);
     for (const c of ['boards', 'items', 'arrows']) {
@@ -122,7 +164,7 @@
       const all = new Set([...Object.keys(a[c] || {}), ...Object.keys(b[c] || {})]);
       for (const id of all) {
         const x = a[c]?.[id], y = b[c]?.[id];
-        const win = !x ? y : !y ? x : ((y.u || 0) > (x.u || 0) ? y : x);
+        const win = !x ? y : !y ? x : mergeEntity(base?.[c]?.[id], x, y);
         if ((out.deleted[id] || 0) >= (win.u || 0)) continue;
         out[c][id] = win;
       }
@@ -144,7 +186,10 @@
     for (const [k, t] of Object.entries(out.deleted)) if (t < lim) delete out.deleted[k];
     return out;
   }
-  const strip = s => JSON.stringify({ ...s, updatedAt: 0 });
+  // texto sempre pela mesma ordem, para dois aparelhos com o mesmo conteúdo não ficarem a reenviar o ficheiro um ao outro
+  const sorted1 = o => sorted(o);
+  const sorted = (o, f) => Object.fromEntries(Object.keys(o || {}).sort().map(k => [k, f ? f(o[k]) : o[k]]));
+  const strip = s => JSON.stringify({ version: 1, updatedAt: 0, deleted: sorted(s.deleted), boards: sorted(s.boards, sorted1), items: sorted(s.items, sorted1), arrows: sorted(s.arrows, sorted1) });
 
   /* ---------- imagens ---------- */
   function dataUrlToBlob(d) {
@@ -229,21 +274,23 @@
         try { remote = await (await api(`${API}/files/${ids.data}?alt=media`)).json(); }
         catch (e) { if (e.message === 'auth') throw e; ids.data = null; saveIds(); }
       }
+      const base = remote && await C.dbGet('syncBase');   // como estava da última vez que este aparelho e o Drive ficaram iguais
       C.stamp();                                    // marcar edições locais pendentes
       const local = C.state;
-      const merged = remote ? merge(local, remote) : local;
-      const changedLocal = strip(merged) !== strip(local);
+      const localStr = strip(local), remoteStr = remote && strip(remote);
+      const merged = remote ? merge(local, remote, base) : local;
+      const mergedStr = strip(merged), changedLocal = mergedStr !== localStr;
       if (changedLocal) {
-        C.state = merged; C.resetSnapshot(); await C.dbSet('state', merged);
+        C.adopt(merged); await C.dbSet('state', merged);
         const ae = document.activeElement;
         if (!ae?.isContentEditable) C.render(); else pendingRender = true;
       }
-      if (!remote || strip(merged) !== strip(remote)) {
-        const blob = new Blob([JSON.stringify(merged)], { type: 'application/json' });
+      if (mergedStr !== remoteStr) {
+        const blob = new Blob([mergedStr], { type: 'application/json' });
         if (ids.data) await api(`${UP}/files/${ids.data}?uploadType=media`, { method: 'PATCH', body: blob });
         else { ids.data = await uploadNew('wanderboard.json', ids.folder, blob); saveIds(); }
       }
-      if (changedLocal && !document.activeElement?.isContentEditable) C.render();
+      if (!base || mergedStr !== remoteStr || changedLocal) await C.dbSet('syncBase', JSON.parse(mergedStr));
       if (await syncImages(merged) && !document.activeElement?.isContentEditable) C.render();
       try { await window.WanderShare?.syncAll(); } catch (e) { if (e.message === 'auth') throw e; console.warn('share', e); }
       localStorage.setItem(LS('lastSync'), Date.now());

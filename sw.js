@@ -1,10 +1,21 @@
 // Service worker: guarda a app em cache para funcionar offline.
 const CACHE = 'wanderboard-v28';
-const FILES = ['./', 'index.html', 'manifest.json', 'icon.svg', 'style.css', 'config.js', 'app.js', 'mobile.js', 'sync.js', 'guide.js', 'share.js', 'boardmap.js', 'booking.js', 'trip-core.js', 'trips.js', 'pin.html', 'lib/leaflet.js', 'lib/leaflet.css',
+const FILES = ['./', 'index.html', 'manifest.json', 'icon.svg', 'style.css', 'config.js', 'app.js', 'mobile.js', 'sync.js', 'guide.js', 'share.js', 'boardmap.js', 'booking.js', 'trip-core.js', 'trips.js', 'lib/leaflet.js', 'lib/leaflet.css',
   'lib/images/layers.png', 'lib/images/layers-2x.png', 'lib/images/marker-icon.png', 'lib/images/marker-icon-2x.png', 'lib/images/marker-shadow.png'];
+// fotografias dos pins usadas nas viagens: ficam guardadas para o roteiro as mostrar sem rede (as 300 mais recentes)
+const PINS = 'wanderboard-pins';
+self.addEventListener('fetch', e => {
+  if (e.request.method !== 'GET' || new URL(e.request.url).hostname !== 'i.pinimg.com') return;
+  e.respondWith((async () => {
+    const c = await caches.open(PINS), hit = await c.match(e.request.url); if (hit) return hit;
+    const r = await fetch(e.request);
+    if (r.ok || r.type === 'opaque') e.waitUntil(c.put(e.request.url, r.clone()).then(async () => { const ks = await c.keys(); await Promise.all(ks.slice(0, Math.max(0, ks.length - 300)).map(k => c.delete(k))); }).catch(() => {}));
+    return r;
+  })());
+});
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(
-  caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
+  caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== PINS).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 // Partilhar para a app (Android): guarda o que chegou e abre a app, que o põe na Caixa de entrada.
 function shareDB() {
   return new Promise((res, rej) => { const r = indexedDB.open('wanderboard-share', 1);
@@ -30,7 +41,7 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
   e.respondWith((async () => {
     const c = await caches.open(CACHE);
-    const hit = await c.match(e.request.mode === 'navigate' && !u.pathname.endsWith('/pin.html') ? 'index.html' : e.request, { ignoreSearch: true });
+    const hit = await c.match(e.request.mode === 'navigate' ? 'index.html' : e.request, { ignoreSearch: true });
     return hit || fetch(e.request);
   })());
 });

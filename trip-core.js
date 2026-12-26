@@ -26,10 +26,11 @@
     'must places place bucket list hidden gems gem beautiful amazing cool free cheap budget food foodie restaurants cafes bars hotels hotel shops map summer winter spring autumn fall vacation holiday europe world city cities ' +
     'more read click save pin follow link bio new old from for with in on at to by is are was be it its an most every all one two three ' +
     'melhor melhores roteiro roteiros viagem viagens dicas dica guia o que fazer onde comer ficar visitar ver dia dias lugares lugar sitios sitio imperdiveis imperdivel fotos foto inspiracao ferias verao inverno primavera outono ' +
+    'colorful incredible complete discover explore embark whether dive planning staying looking great want need check each then find learn guided ready schedule possibly like local worthy streets street vintage ancient apaixonante vista vistas views view sign cheat sheet pinterest flickr telegraph board post article read tour tours itinerario ' +
     'mejores mejor que hacer donde viaje viajes ruta lugares fotografia como para por com con em no na nos nas um uma os as se mais ' +
     'january february march april may june july august september october november december janeiro fevereiro marco abril maio junho julho agosto setembro outubro novembro dezembro').split(' '));
-  const isNoise = w => NOISE.has(norm(w)) || /^\d+$/.test(w);
-  const TYPE = /^(museu|museum|museo|musee|igreja|church|catedral|cathedral|castelo|castle|palacio|palace|ponte|bridge|torre|tower|parque|park|jardim|jardin|jardins|garden|gardens|praia|beach|mercado|market|miradouro|cafe|restaurante|restaurant|bar|templo|temple|lago|lake|monte|mount|praca|plaza|square|rua|street|avenida|livraria|bookstore|estacao|station|teatro|theatre|theater|galeria|gallery|ilha|island|mosteiro|monastery|capela|chapel|bairro|padaria|pastelaria|gelataria|gelateria|trattoria|bakery|zoo|aquario|aquarium|cascata|waterfall|falls)$/;
+  const isNoise = w => w !== 'Sé' && (NOISE.has(norm(w)) || /^\d+$/.test(w) || /^(i|that|it|you|we|they|here|there|don|let|what)['’]\p{L}+$/iu.test(w));
+  const TYPE = /^(se|museu|museum|museo|musee|igreja|church|catedral|cathedral|castelo|castle|palacio|palace|ponte|bridge|torre|tower|parque|park|jardim|jardin|jardins|garden|gardens|praia|beach|mercado|market|miradouro|cafe|restaurante|restaurant|bar|templo|temple|lago|lake|monte|mount|praca|plaza|square|rua|street|avenida|livraria|bookstore|estacao|station|teatro|theatre|theater|galeria|gallery|ilha|island|mosteiro|monastery|capela|chapel|bairro|padaria|pastelaria|gelataria|gelateria|trattoria|bakery|zoo|aquario|aquarium|cascata|waterfall|falls)$/;
   function trimName(words) {
     while (words.length && (isNoise(words[0]) || JOIN.has(norm(words[0])))) {
       // artigos que fazem parte do nome ("La Boqueria", "The Shed") ficam
@@ -44,12 +45,16 @@
     const out = [], seen = new Set();
     const put = (s, score) => {
       const words = trimName(s.replace(/[“”"«»*_~]/g, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean));
-      const name = words.join(' ').replace(/[.,'’]+$/, ''), k = norm(name);
+      const name = words.join(' ').replace(/(['’]s)?[.,'’]+$|['’]s$/, ''), k = norm(name);
+      const rest = k.split(' ').filter(w => !skip.has(w) && !JOIN.has(w));               // "Colorful Porto", "Porto Portugal": só o destino
+      if (!rest.length || (rest.length === 1 && rest[0] !== k && k.split(' ').some(w => skip.has(w)) && !TYPE.test(rest[0]))) return;
       if (k.length < 4 || name.length > 70 || words.length > 8 || seen.has(k) || skip.has(k)) return;
       if (words.length === 1 && TYPE.test(k)) return;                       // só "Museu" ou "Praia" não chega
       seen.add(k); out.push({ name, score: score + Math.min(words.length, 4) * .1 + (words.some(w => TYPE.test(norm(w))) ? .5 : 0) });
     };
-    let t = String(text || '').replace(/https?:\/\/\S+/g, ' ').replace(/\r/g, '');
+    let t = String(text || '').replace(/https?:\/\/\S+|\bwww\.\S+|\b[\w-]+\.(?:com|net|org|pt|es|fr|eu|co\.uk)\b/gi, ' ')
+      .replace(/\b(?:photo by|foto de|by|via|por:)\s+@?\p{Lu}[\p{L}_]*(?:\s+\p{Lu}[\p{L}]*)*/gu, '\n')          // créditos: "by Rui Videira"
+      .replace(/\p{L}+(?:[-\/]\p{L}+)+/gu, w => w.split(/[-\/]/).some(x => skip.has(norm(x))) ? w.replace(/[-\/]/g, '\n') : w.replace(/\//g, '\n')).replace(/\r/g, '');
     for (const m of t.matchAll(/#([\p{L}\p{N}]+)/gu)) {                      // #LivrariaLello
       const w = m[1].replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2'); if (w.includes(' ')) put(w, .8);
     }
@@ -65,16 +70,17 @@
       if (letters.length > 3 && letters === letters.toUpperCase()) seg = seg.toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (x, a, b) => a + b.toUpperCase());
       for (const m of norm(seg) ? seg.matchAll(/(\p{L}{3,})\s+(d[aeo]s?|di|del|della|du|des|of)\s+(\p{Ll}[\p{L}'’-]{2,}(?:\s+(?:d[aeo]s?|del)\s+\p{L}{3,})?)/gu) : [])
         if (TYPE.test(norm(m[1])) && !isNoise(m[3])) put(m[0], .9);          // "miradouro da vitória", tudo em minúsculas
-      let run = [];
-      const flush = () => { const caps = run.filter(w => /^\p{Lu}/u.test(w) && !isNoise(w)).length; if (caps) {
+      const many = seg.split(/\s+/).length > 2; let run = [], at0 = true;
+      const flush = () => { const caps = run.filter(w => /^\p{Lu}/u.test(w) && !isNoise(w)).length, lone = at0 && many && run.length === 1; at0 = false;
+        if (caps && !lone) {                                                    // a maiúscula de início de frase não é um nome
         const s = run.join(' '), two = s.split(/\s(?:and|e|y|et|&)\s/);
         // "Casa Guedes e Mercado do Bolhão" são dois lugares; "Torre e Igreja dos Clérigos" é só um
         (two.length > 1 && two.every(x => x.split(' ').filter(w => /^\p{Lu}/u.test(w)).length > 1) ? two : [s]).forEach(x => put(x, caps > 1 ? 1 : .3));
       } run = []; };
       for (const w of seg.split(/\s+/)) {
         if (/^(in|at|to|near|em|no|na|en|à|from|with|for|is|are)$/i.test(w)) flush();
-        else if (/^[\p{Lu}]/u.test(w) || (run.length && (JOIN.has(norm(w)) || /^[&\d]/.test(w)))) run.push(w);
-        else flush();
+        else if (/^['’]?[\p{Lu}]/u.test(w) || (run.length && (JOIN.has(norm(w)) || /^[&\d]/.test(w)))) run.push(w);
+        else { flush(); at0 = false; }
       }
       flush();
     }
@@ -85,7 +91,8 @@
     const q = norm(query).split(' ').filter(w => w.length > 2 && !JOIN.has(w)); if (!q.length) return false;
     const strong = q.filter(w => !TYPE.test(w)), need = strong.length ? strong : q;
     return names.some(n => { const have = norm(n).split(' '); const hit = need.filter(w => have.some(h => h === w || (w.length > 4 && h.length > 4 && (h.startsWith(w.slice(0, 5)) && w.slice(0, 5) === h.slice(0, 5)))));
-      return hit.length / need.length >= .6; });
+      const own = have.filter(w => w.length > 2 && !JOIN.has(w) && !TYPE.test(w));       // "Valdevez" não chega para "Torneio dos Arcos de Valdevez"
+      return hit.length / need.length >= .6 && (!own.length || hit.length / own.length >= .34); });
   }
 
   /* ---------- tipo de lugar e tempo de visita ---------- */

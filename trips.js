@@ -92,19 +92,26 @@
     const names = [...namesOf(r), ...Object.values(r.address || {})].map(X.norm).filter(x => x.length > 2);
     return { ll: [+r.lat, +r.lon], cc: r.address?.country_code || '', box: country ? null : [w - m, n + m, e + m, s - m].map(x => +x.toFixed(4)), names: [...new Set(names)].slice(0, 60), label: r.display_name };
   }
-  function fits(r, q) {
+  function fits(r, q, exact) {
+    // uma só palavra ("Heritage", "Julie") acerta por acaso no nome de lojas e cafés: nos pins só vale para terras, monumentos e natureza
+    if (!exact && !/\s/.test(q.trim()) && !/^(place|boundary|tourism|historic|natural|leisure|waterway)$/.test(r.class)) return false;
     if (/^(office|landuse|route|craft|emergency|man_made)$/.test(r.class) && !/tower|lighthouse|bridge|pier/.test(r.type)) return false;
     if (r.class === 'highway' && !/pedestrian|footway|steps|living_street|path/.test(r.type) && !/\b(rua|avenida|street|avenue|rue|via|calle|passeig|strasse|road|estrada|largo|praca|plaza)\b/.test(X.norm(q))) return false;
     if (/^(country|state|region|province|county|district|postcode)$/.test(r.addresstype || r.type) || (r.class === 'boundary' && r.type !== 'national_park' && r.type !== 'protected_area' && r.place_rank < 13)) return false;
     return X.nameMatches(q, namesOf(r));
   }
   // undefined = sem rede; null = não existe no destino
-  async function locate(q, g) {
-    const key = (g.box ? g.box.map(x => x.toFixed(1)).join() : g.cc) + '|' + X.norm(q); if (key in geo) return geo[key];
-    const rs = await window.WanderMap.search(q, { limit: 3, ...(g.box ? { box: g.box, bounded: true } : { country: g.cc }) }); if (rs === undefined) return undefined;
-    const r = rs.find(x => fits(x, q)); geo[key] = r ? slim(r) : null; saveGeo(); return geo[key];
+  async function locate(q, g, exact) {
+    const key = (g.box ? g.box.map(x => x.toFixed(1)).join() : g.cc) + '|' + X.norm(q) + (exact ? '!' : ''); if (key in geo) return geo[key];
+    let rs; for (const pause of [0, 4000, 12000]) {                             // o mapa falha de vez em quando: insistir com calma antes de desistir
+      if (pause) { if (!navigator.onLine) return undefined; await new Promise(r => setTimeout(r, pause)); }
+      rs = await window.WanderMap.search(q, { limit: 3, ...(g.box ? { box: g.box, bounded: true } : { country: g.cc }) }); if (rs) break;
+    }
+    if (!rs) return undefined;
+    const r = rs.find(x => fits(x, q, exact)); geo[key] = r ? slim(r) : null; saveGeo(); return geo[key];
   }
-  const sameSpot = (list, r, except) => list.find(p => p !== except && p.ll && (X.norm(p.name) === X.norm(r.name) && X.km(p.ll, r.ll) < 1.5 || X.km(p.ll, r.ll) < .03));
+  const inside = (a, b) => (' ' + a + ' ').includes(' ' + b + ' ') || (' ' + b + ' ').includes(' ' + a + ' ');     // "São Bento" e "Estação de São Bento"
+  const sameSpot = (list, r, except) => list.find(p => p !== except && p.ll && (X.norm(p.name) === X.norm(r.name) && X.km(p.ll, r.ll) < 1.5 || X.km(p.ll, r.ll) < .4 && inside(X.norm(p.name), X.norm(r.name)) || X.km(p.ll, r.ll) < .03));
   function fill(p, r) { Object.assign(p, { name: r.name, ll: r.ll, kind: r.kind, dur: X.KINDS[r.kind][2], addr: r.addr }); if (r.hours) p.hours = r.hours; delete p.scan; }
 
   /* cada entrada (pin, cartão ou linha de texto) entra logo como lugar "por identificar"; a procura vai preenchendo.
@@ -131,7 +138,7 @@
         const id = q[0].id; me.total = me.done + q.length; status();
         const names = q[0].scan === 'exact' ? [q[0].name, ...X.candidates(q[0].text || q[0].name, skip, 1)] : X.candidates(q[0].text || q[0].name, skip, 4), hits = [];
         for (const n of names) {
-          const r = await locate(n, g); if (r === undefined) { me.fail = 'net'; return; }
+          const r = await locate(n, g, q[0].scan === 'exact'); if (r === undefined) { me.fail = 'net'; return; }
           if (r && !hits.some(h => h.name === r.name)) hits.push(r); if (r && q[0].scan === 'exact') break;
           if (me.stop) break;
         }
@@ -147,7 +154,7 @@
         if (!own) { if (hits.length) p.status = 'no'; else if (p.scan === 'text') delete C.state.items[id]; }      // repetido, ou texto que não era um lugar
         if (C.state.items[id]) delete C.state.items[id].scan;
         me.done++; C.touch(); draw();
-        if (p.pic && !p.img) keepPic(p.id);
+        keepPic(p);
       }
     } finally {
       job = null;
@@ -161,32 +168,22 @@
     }
   }
   function status() { const s = root.querySelector('.t-job span'); if (s && job) s.textContent = `A procurar no mapa: ${job.done} de ${job.total}`; }
-  // guarda a fotografia do pin no aparelho (e no Drive), para o guia ter imagens sem internet; se o Pinterest não deixar, fica a ligação
-  async function keepPic(id) {
-    const p = C.state.items[id]; if (!p?.pic) return;
-    try { const r = await fetch(p.pic); if (!r.ok) return; const img = await C.putImage(await C.readImage(await r.blob())); for (const q of placesOf(p.boardId)) if (q.pic === p.pic && !q.img) q.img = img; C.touch(); } catch {}
-  }
+  // o Pinterest não deixa copiar as fotografias para dentro da app; pedi-las já faz com que o service worker as guarde para usar sem rede
+  const keepPic = p => { if (p?.ll && p.pic) new Image().src = p.pic; };
 
   /* ---------- Pinterest ---------- */
-  function askPinterest(path) {
-    return new Promise((res, rej) => {
-      const f = document.createElement('iframe'), id = C.uid(); f.sandbox = 'allow-scripts'; f.hidden = true; f.src = 'pin.html';
-      const end = (fn, v) => { clearTimeout(t); removeEventListener('message', on); f.remove(); fn(v); };
-      const on = e => {
-        if (e.source !== f.contentWindow) return; const d = e.data || {};
-        if (d.ready) f.contentWindow.postMessage({ id, path }, '*');
-        else if (d.id === id) { if (d.error) return end(rej, new Error(d.error)); try { end(res, JSON.parse(d.json)); } catch { end(rej, new Error('format')); } }
-      };
-      const t = setTimeout(() => end(rej, new Error('network')), 20000);
-      addEventListener('message', on); document.body.appendChild(f);
-    });
+  async function askPinterest(path) {
+    const stop = new AbortController(), t = setTimeout(() => stop.abort(), 20000);
+    try { const r = await fetch('https://widgets.pinterest.com/v3/pidgets/' + path, { signal: stop.signal, credentials: 'omit' }); return await r.json(); } finally { clearTimeout(t); }
   }
+  // os textos vêm com códigos HTML ("S&#227;o Bento"); o DOMParser só os lê, não executa nada
+  const decode = t => new DOMParser().parseFromString(t, 'text/html').body.textContent.trim();
   function readPins(j) {
     const d = j?.data, list = Array.isArray(d) ? d : d?.pins; if (!Array.isArray(list)) return null;
     return { title: String(d.board?.name || ''), pins: list.filter(p => p && /^\d+$/.test(String(p.id))).map(p => {
       const im = p.images || {}, best = im['564x'] || im['736x'] || im['237x'] || Object.values(im)[0], u = String(best?.url || '').replace(/^http:/, 'https:').replace('/237x/', '/564x/');
       const rich = p.rich_metadata || {}, str = x => typeof x === 'string' ? x : '';
-      const text = [...new Set([str(p.title), str(p.grid_title), str(p.description), str(rich.title), str(rich.name)].map(x => plain(x)).filter(Boolean))].join('\n');
+      const text = [...new Set([str(p.title), str(p.grid_title), str(p.description), str(rich.title), str(rich.name)].map(decode).filter(Boolean))].join('\n');
       return { src: 'pin:' + p.id, text, keep: true, pic: /^https:\/\/i\.pinimg\.com\//.test(u) ? u : '', url: `https://www.pinterest.com/pin/${p.id}/` };
     }) };
   }
@@ -217,7 +214,7 @@
   }
 
   /* ---------- ecrã ---------- */
-  const thumb = (p, cls = 't-th') => `<span class="${cls}" ${p.img ? `data-timg="${esc(p.img)}"` : ''}>${p.pic ? `<img src="${esc(C.safeUrl(p.pic) || '')}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}<i>${kind(p)[0]}</i></span>`;
+  const thumb = (p, cls = 't-th') => `<span class="${cls}" ${p.img ? `data-timg="${esc(p.img)}"` : ''}>${p.pic ? `<img src="${esc(C.safeUrl(p.pic) || '')}" alt="" loading="lazy">` : ''}<i>${kind(p)[0]}</i></span>`;
   function loadThumbs(el) {
     el.querySelectorAll('.t-th img,.t-hero img').forEach(i => i.onerror = () => i.remove());
     el.querySelectorAll('[data-timg]').forEach(s => C.getImage(s.dataset.timg).then(src => { if (!src || !s.isConnected) return; s.querySelector('img')?.remove(); const i = new Image(); i.alt = ''; i.src = src; s.prepend(i); }).catch(() => {}));
@@ -317,7 +314,7 @@
       ${loose.length && !run ? `<button class="primary t-new" data-a="plan">${planned ? 'Encaixar no roteiro' : 'Criar roteiro'}</button>` : ''}
       ${sec(planned ? 'Sem dia' : 'Encontrados', loose, p => p.out ? 'Fora do roteiro' : [kind(p)[1], p.addr].filter(Boolean).join(' · '))}
       ${sec('No roteiro', inPlan, p => `${long(p.day)} · ${kind(p)[1]}`)}
-      ${sec('Por identificar', unk, () => 'Toca e escreve o nome do lugar')}
+      ${unk.length ? `<details ${unk.length < 6 ? 'open' : ''}><summary>Por identificar (${unk.length})</summary>${unk.map(p => item(p, 'Toca e escreve o nome do lugar')).join('')}</details>` : ''}
       ${sec('Visitados', done, p => p.day ? long(p.day) : 'Visitado')}
       ${!ps.length ? '<p class="t-empty">Do Pinterest leio os 50 pins mais recentes de cada quadro, porque é o que o Pinterest mostra sem conta.</p>' : ''}
       <p class="t-fine">Lugares e horários: © colaboradores do OpenStreetMap</p></div>`;

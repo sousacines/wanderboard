@@ -123,7 +123,7 @@
     const trips = Object.values(state.boards).map(b => ({ b, r: W?.tripRange(b.id) })).filter(t => t.r && t.r.end >= now).sort((a, b) => a.r.start - b.r.start);
     const on = trips.filter(t => t.r.start <= now).pop(), t = on || trips[0];
     if (!t) return toast('Ainda não há viagens com datas. Abre um quadro e escolhe "Datas da viagem" no menu ⋯');
-    openBoard(t.b.id); W.open(on ? undefined : 0);
+    if (window.WanderTrips?.isPlanned(t.b.id)) window.WanderTrips.open(t.b.id); else { openBoard(t.b.id); W.open(on ? undefined : 0); }
     if (!on) { const n = Math.round((t.r.start - now) / 864e5); toast(`${t.b.title}: ${n === 1 ? 'começa amanhã' : `faltam ${n} dias`}`); }
   }
   $('#tb-today').onclick = openToday;

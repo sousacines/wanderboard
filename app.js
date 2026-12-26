@@ -231,7 +231,8 @@ function setStatus(t) {
 }
 
 /* ---------- modelo ---------- */
-function itemsOf(boardId) { return Object.values(state.items).filter(i => i.boardId === boardId); }
+// os lugares das viagens (type 'place') vivem no quadro da viagem, mas só aparecem na área Viagens
+function itemsOf(boardId) { return Object.values(state.items).filter(i => i.boardId === boardId && i.type !== 'place'); }
 function childBoards(boardId) { return Object.values(state.boards).filter(b => b.parentId === boardId); }
 function topBoards() { return Object.values(state.boards).filter(b => !b.parentId); }
 /* o quadro inicial ("Início"): tudo vive dentro dele, como no resto da app */
@@ -254,6 +255,7 @@ function ensureHome() {
   const homes = Object.values(state.boards).filter(b => b.kind === 'home' && b.id !== hid);
   for (const h of homes) {                       // dois "Início" (ex.: aparelho novo antes de sincronizar)
     for (const it of itemsOf(h.id)) { it.boardId = hid; it.y += 2000; }
+    for (const it of Object.values(state.items)) if (it.boardId === h.id) it.boardId = hid;
     for (const b of childBoards(h.id)) b.parentId = hid;
     delete state.boards[h.id]; changed = true;
   }
@@ -309,7 +311,7 @@ function deleteItem(id) {
 }
 function deleteBoardDeep(bid) {
   childBoards(bid).forEach(b => deleteBoardDeep(b.id));
-  itemsOf(bid).forEach(i => delete state.items[i.id]);
+  Object.values(state.items).filter(i => i.boardId === bid).forEach(i => delete state.items[i.id]);
   for (const a of Object.values(state.arrows)) if (a.boardId === bid) delete state.arrows[a.id];
   delete state.boards[bid];
 }
@@ -375,7 +377,7 @@ function zoomAt(f, cx, cy) {
 function render() {
   if (ensureHome()) touch();
   if (!current || !state.boards[current]) { current = homeId(); }
-  renderCrumbs(); applyView(); renderTrips();
+  renderCrumbs(); applyView(); renderTrips(); window.WanderTrips?.refresh();
   const list = listMode(), vp = $('#viewport'), top = vp.scrollTop;
   document.body.classList.toggle('list', list);
   const host = $('#items'); host.innerHTML = '';
@@ -457,7 +459,7 @@ function renderTrips() {
     tx.querySelector('b').textContent = b.title;
     tx.querySelector('small').textContent = now ? `Em viagem · hoje é o dia ${dayN}` : days === 1 ? 'É amanhã!' : `Faltam ${days} dias`;
     const g = document.createElement('button'); g.className = 'primary'; g.textContent = now ? 'Guia de hoje' : 'Guia';
-    g.onclick = e => { e.stopPropagation(); openBoard(b.id); W.open(); };
+    g.onclick = e => { e.stopPropagation(); if (window.WanderTrips?.isPlanned(b.id)) return window.WanderTrips.open(b.id); openBoard(b.id); W.open(); };
     c.append(tx, g); c.onclick = () => openBoard(b.id);
     row.appendChild(c);
   });
@@ -808,7 +810,7 @@ function renderTripChip() {
   const chip = $('#trip-chip'); if (!chip) return;
   const b = current && state.boards[current];
   const trip = !!b && isTrip(current);
-  chip.hidden = !trip; $('#guide-btn').hidden = !trip;
+  chip.hidden = !trip; $('#guide-btn').hidden = !trip || !!window.WanderTrips?.isPlanned(current); $('#trip-btn').hidden = !trip;
   $('#map-btn').hidden = !(trip || itemsOf(current).some(i => i.type === 'map'));
   if (!trip) return;
   chip.innerHTML = icon('cal') + '<span></span>';
@@ -1564,6 +1566,7 @@ sq.addEventListener('keydown', e => { if (e.key === 'Enter') sres.querySelector(
 function goTo(boardId, itemId) {
   openBoard(boardId);
   if (!itemId) return;
+  if (state.items[itemId]?.type === 'place') return window.WanderTrips?.open(boardId, itemId);
   const it = state.items[itemId]; const target = it?.columnId ? state.items[it.columnId] : it; if (!target) return;
   if (!listMode()) { const vr = $('#viewport').getBoundingClientRect();
   view.z = 1; view.x = vr.width / 2 - target.x - target.w / 2; view.y = 120 - target.y; applyView(); drawArrows(); }
@@ -1665,6 +1668,7 @@ $('#trip-save').onclick = e => {
   b.tripEnd = dlg.querySelector('#trip-end').value || undefined;
   if (b.tripStart && b.tripEnd && b.tripEnd < b.tripStart) [b.tripStart, b.tripEnd] = [b.tripEnd, b.tripStart];
   fillItineraryDates(b);
+  window.WanderTrips?.datesChanged(b.id);
   touch(); dlg.close(); render();
 };
 $('#trip-cancel').onclick = e => { e.preventDefault(); $('#trip-dlg').close(); };

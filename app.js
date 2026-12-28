@@ -735,16 +735,15 @@ function renderItem(it) {
     const ico = boardIcon(b);
     const txt = document.createElement('div'); txt.style.minWidth = 0;
     const title = editable('div', esc(b.title), 'Nome do quadro', e => { b.title = e.textContent; }, 'title');
-    delete title.dataset.ed;                      // nos quadros, clicar abre; o nome muda-se com duplo clique
-    title.addEventListener('dblclick', e => { e.stopPropagation(); enterEdit(title, e.clientX, e.clientY); });
+    delete title.dataset.ed;                      // nos quadros, clicar abre; o nome muda-se no título, dentro do quadro
     const cnt = document.createElement('div'); cnt.className = 'count';
     cnt.textContent = boardCount(it.ref);
     txt.append(title, cnt);
     const open = document.createElement('button'); open.className = 'open'; open.innerHTML = icon('chev'); open.title = 'Abrir';
     open.addEventListener('pointerdown', e => e.stopPropagation());
-    open.onclick = () => openBoard(it.ref);
+    open.onclick = e => { e.stopPropagation(); openFromCard(it.ref, e); };
     el.append(ico, txt, open);
-    el.addEventListener('click', e => { if (!justDragged && !e.shiftKey && !e.metaKey && !e.ctrlKey && !title.isContentEditable && !e.target.closest('.del,.resize')) openBoard(it.ref); });
+    el.addEventListener('click', e => { if (!justDragged && !e.shiftKey && !e.metaKey && !e.ctrlKey && !title.isContentEditable && !e.target.closest('.del,.resize')) openFromCard(it.ref, e); });
     el.style.cursor = 'pointer';
   }
 
@@ -967,8 +966,15 @@ function hint(t) { const h = $('#hint'); h.textContent = t; h.classList.toggle('
 /* ---------- interação: arrastar, redimensionar, mover a vista ---------- */
 let drag = null;
 const pointers = new Map();
+/* Abrir um quadro a partir do cartão. Quem faz duplo clique dá o segundo já dentro do quadro novo:
+   esse segundo clique é ignorado, para não criar uma nota nem abrir o que lá estiver por baixo. */
+let opened = null;
+function openFromCard(id, e) { opened = { t: e.timeStamp, x: e.clientX, y: e.clientY }; openBoard(id); }
+const isEchoClick = e => !!opened && e.timeStamp - opened.t < 800 && Math.hypot(e.clientX - opened.x, e.clientY - opened.y) < 10;
+$('#viewport').addEventListener('click', e => { if (isEchoClick(e)) { e.preventDefault(); e.stopPropagation(); } }, true);
 
 $('#viewport').addEventListener('pointerdown', e => {
+  if (isEchoClick(e)) { e.preventDefault(); return; }
   if (listMode()) return;                      // na lista, o deslizar e os toques são os normais do telemóvel (mobile.js)
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pointers.size === 2) {
@@ -1023,6 +1029,7 @@ $('#viewport').addEventListener('pointerdown', e => {
     drag = { kind: 'move', id, ox: p.x - r.x, oy: p.y - r.y, sx: e.clientX, sy: e.clientY, started: false, el: itemEl, group, x0: null, y0: null,
              field: e.target.closest('[data-ed]') };
     if (!e.target.closest('[contenteditable="true"]')) document.activeElement?.blur?.();
+    return;   // a captura só começa quando o cartão se mexe: capturar já desviava o clique e o duplo clique para o fundo
   }
   $('#viewport').setPointerCapture(e.pointerId);
 });
@@ -1060,8 +1067,10 @@ $('#viewport').addEventListener('pointermove', e => {
   }
   if (drag.kind === 'move') {
     if (!drag.started) {
+      if (e.pointerType === 'mouse' && !e.buttons) { drag = null; return; }   // o botão foi largado fora do quadro
       if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
       drag.started = true;
+      $('#viewport').setPointerCapture(e.pointerId);
       const it = state.items[drag.id];
       if (it.columnId) {                       // tirar da coluna
         const col = state.items[it.columnId]; col.children = col.children.filter(c => c !== it.id);
@@ -1109,7 +1118,7 @@ function endDrag(e) {
     clearTimeout(drag.t);
     const it = state.items[drag.id];
     if (picking) { if (e.type === 'pointerup') window.WanderMobile.toggle(drag.id); justDragged = true; setTimeout(() => justDragged = false, 400); drag = null; return; }
-    if (it?.type === 'board' && !e.target.closest?.('.title[contenteditable="true"]')) { drag = null; return openBoard(it.ref); }
+    if (it?.type === 'board' && !e.target.closest?.('.title[contenteditable="true"]')) { drag = null; return openFromCard(it.ref, e); }
     if (!sel.has(drag.id)) select({ kind: 'item', id: drag.id });
     if (drag.field) enterEdit(drag.field, e.clientX, e.clientY);
     justDragged = true; setTimeout(() => justDragged = false, 400);   // evitar o "click" que o browser envia a seguir
@@ -1145,7 +1154,7 @@ $('#viewport').addEventListener('wheel', e => {
 }, { passive: false });
 
 $('#viewport').addEventListener('dblclick', e => {
-  if (listMode() || e.target.closest('.item')) return;
+  if (listMode() || isEchoClick(e) || e.target.closest('.item')) return;
   const p = toWorld(e.clientX, e.clientY);
   const it = addItem('note', p.x - 120, p.y - 20); render(); focusItem(it.id);
 });
